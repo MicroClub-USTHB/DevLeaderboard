@@ -31,6 +31,7 @@ type CollectFn = (
     customRange?: CustomRange,
     client?: CollectorClient,
     extraRepos?: readonly string[],
+    excludedRepos?: readonly string[],
 ) => Promise<CollectResult>;
 
 /**
@@ -122,6 +123,7 @@ const runSync = async (
         options.customRange,
         undefined,
         extraReposFor(orgLogin),
+        config.Leaderboard.ExcludedRepos,
     );
     const entries = aggregate(contributors, config.Score);
 

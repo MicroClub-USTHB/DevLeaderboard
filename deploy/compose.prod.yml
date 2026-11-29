@@ -54,6 +54,8 @@ services:
       GITHUB_APP_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
       LEADERBOARD_ORGS: ${LEADERBOARD_ORGS:-MicroClub-USTHB}
       LEADERBOARD_CRON: ${LEADERBOARD_CRON:-0 */6 * * *}
+      # Org repositories never scanned (owner/repo, comma-separated), e.g. a CTFd copy.
+      LEADERBOARD_EXCLUDED_REPOS: ${LEADERBOARD_EXCLUDED_REPOS:-}
       MCID_URL: ${MCID_URL:-}
       MCID_API_KEY: ${MCID_API_KEY:-}
       MCID_DEV_ROLE_IDS: ${MCID_DEV_ROLE_IDS:-}

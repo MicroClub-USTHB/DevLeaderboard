@@ -22,6 +22,10 @@ export const defaults = {
     // project lives in a personal repository, so it is counted by default.
     // Set an empty value to keep the board strictly organization-scoped.
     LEADERBOARD_EXTRA_REPOS: "MicroClub-USTHB=maito-guy/wildfire-dz",
+    // Organization repositories never scanned, written as `owner/repo`. For copies
+    // of someone else's project (a CTFd platform) that are kept in sync with
+    // upstream, so its authors are never counted as club contributors.
+    LEADERBOARD_EXCLUDED_REPOS: "",
     LOG_LEVEL: "info",
     // Reuse the Dev list from MCID for ten minutes.
     MCID_ROSTER_TTL_MS: 10 * 60 * 1000,
