@@ -18,10 +18,14 @@ export interface DevRoster {
 const TIMEOUT_MS = 10_000;
 /** After a failed refresh, serve the old list and retry no sooner than this. */
 const RETRY_AFTER_FAILURE_MS = 30_000;
+/** Bounds the retry loop so repeated invalidations can never spin forever. */
+const MAX_ATTEMPTS = 3;
 
 let cached: DevRoster | null = null;
 let lastFailureAt = 0;
 let inFlight: Promise<DevRoster> | null = null;
+/** Incremented on every invalidation; fetches from an older epoch are discarded. */
+let generation = 0;
 
 const fetchRoster = async (mcid: McidConfig): Promise<DevRoster> => {
     const { Url, ApiKey, DevRoleIds } = mcid;
@@ -50,8 +54,11 @@ const fetchRoster = async (mcid: McidConfig): Promise<DevRoster> => {
 
 /** Makes the next read ask MCID again (a member just linked an account). */
 export const invalidateDevRoster = (): void => {
+    generation += 1;
     if (cached !== null) cached = { ...cached, fetchedAt: 0 };
     lastFailureAt = 0;
+    // A fetch already in the air predates the link; its result is no longer usable.
+    inFlight = null;
 };
 
 /**
@@ -61,34 +68,62 @@ export const invalidateDevRoster = (): void => {
  */
 export const getDevRoster = async (mcid: McidConfig): Promise<DevRoster> => {
     const ttl = mcid.CacheTtlMs;
-    const now = Date.now();
 
-    if (cached !== null && now - cached.fetchedAt < ttl) return cached;
-    if (cached === null && now - lastFailureAt < RETRY_AFTER_FAILURE_MS && lastFailureAt > 0) {
-        throw new HttpError(503, "The Dev department list is unavailable right now.");
-    }
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+        const now = Date.now();
 
-    inFlight ??= fetchRoster(mcid)
-        .then((roster) => {
-            cached = roster;
-            lastFailureAt = 0;
-            return roster;
-        })
-        .finally(() => {
-            inFlight = null;
-        });
-
-    try {
-        return await inFlight;
-    } catch (error) {
-        lastFailureAt = Date.now();
-        logger.error("could not refresh the dev roster from MCID", { err: error });
-
-        if (cached !== null) {
-            // Keep the stale list, and wait a little before asking again.
-            cached = { ...cached, fetchedAt: Date.now() - ttl + RETRY_AFTER_FAILURE_MS };
-            return cached;
+        if (cached !== null && now - cached.fetchedAt < ttl) return cached;
+        if (cached === null && now - lastFailureAt < RETRY_AFTER_FAILURE_MS && lastFailureAt > 0) {
+            throw new HttpError(503, "The Dev department list is unavailable right now.");
         }
-        throw new HttpError(503, "The Dev department list is unavailable right now.");
+
+        const startedGeneration = generation;
+        let task = inFlight;
+        if (task === null) {
+            const fetchGeneration = generation;
+            const created = fetchRoster(mcid)
+                .then((roster) => {
+                    // An invalidation landed while MCID was answering: this list
+                    // predates the link, so never cache it as the current one.
+                    if (generation === fetchGeneration) {
+                        cached = roster;
+                        lastFailureAt = 0;
+                    }
+                    return roster;
+                })
+                .finally(() => {
+                    // Invalidation may have replaced this task with a newer one.
+                    if (inFlight === created) inFlight = null;
+                });
+            inFlight = created;
+            task = created;
+        }
+
+        let roster: DevRoster;
+        try {
+            roster = await task;
+        } catch (error) {
+            lastFailureAt = Date.now();
+            logger.error("could not refresh the dev roster from MCID", { err: error });
+
+            if (generation !== startedGeneration && attempt < MAX_ATTEMPTS - 1) {
+                // Do not revive the pre-link list through the stale fallback.
+                continue;
+            }
+
+            if (cached !== null) {
+                // Keep the stale list, and wait a little before asking again.
+                cached = { ...cached, fetchedAt: Date.now() - ttl + RETRY_AFTER_FAILURE_MS };
+                return cached;
+            }
+            throw new HttpError(503, "The Dev department list is unavailable right now.");
+        }
+
+        // Invalidated mid-flight: the answer came from before the link, so ask again.
+        if (generation === startedGeneration) return roster;
     }
+
+    // Only reachable after repeated invalidations; fail closed instead of
+    // returning a roster known to be from an older generation.
+    throw new HttpError(503, "The Dev department list is unavailable right now.");
 };
