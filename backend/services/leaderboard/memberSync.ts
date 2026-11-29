@@ -27,6 +27,11 @@ const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
         });
         if (member === null) continue;
 
+        // Re-aggregating must not erase the rank movement already stored on the
+        // other entries (generatedAt intentionally stays unchanged here).
+        const previousChanges = new Map(
+            snapshot.contributors.map((entry) => [entry.key, entry.rankChange] as const),
+        );
         const existing: RawContributor[] = snapshot.contributors.map((entry) => ({
             key: entry.key,
             login: entry.login,
@@ -60,6 +65,9 @@ const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
                 issues: entry.issues,
                 score: entry.score,
                 rank: entry.rank,
+                ...(previousChanges.get(entry.key) !== undefined
+                    ? { rankChange: previousChanges.get(entry.key) }
+                    : {}),
             })),
             warnings: snapshot.warnings.includes(APPROXIMATE_NOTE)
                 ? snapshot.warnings

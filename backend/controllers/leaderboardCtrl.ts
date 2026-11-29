@@ -186,7 +186,11 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
         const roster = await getDevRoster(config.Mcid);
         audience = roster.fingerprint;
         // Every Dev member is listed, including those with no activity in the window.
-        contributors = buildDevBoard(contributors, roster.logins);
+        // Their ranks come from the roster, so the stored global movement does not apply.
+        contributors = buildDevBoard(contributors, roster.logins).map((entry) => ({
+            ...entry,
+            rankChange: undefined,
+        }));
     }
 
     // Kept so the UI can still show the real board size while displaying matches.
