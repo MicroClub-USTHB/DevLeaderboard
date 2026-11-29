@@ -17,7 +17,9 @@ import {
 } from "../services/leaderboard/periods.js";
 import { requestRefresh } from "../services/leaderboard/backgroundRefresh.js";
 import { buildDevBoard } from "../services/leaderboard/devBoard.js";
-import { getDevRoster } from "../services/roster/devRoster.js";
+import { getAlumniRoster, getDevRoster } from "../services/roster/devRoster.js";
+import { ALUMNI_MODES, applyAlumniFilter, type BoardEntry } from "../services/leaderboard/alumni.js";
+import { logger } from "../lib/logger.js";
 import { syncLeaderboard } from "../services/leaderboard/sync.js";
 import type { SyncResult } from "../services/leaderboard/types.js";
 
@@ -45,6 +47,8 @@ const listQuery = z.object({
     offset: z.coerce.number().int().min(0).max(100_000).default(0),
     // `global` is everyone who contributed; `dev` is the Dev department only.
     scope: z.enum(["global", "dev"]).default("global"),
+    // `include` keeps everyone; `exclude` hides alumni; `only` shows alumni only.
+    alumni: z.enum(ALUMNI_MODES).default("include"),
     // GitHub logins are at most 39 characters; empty means "no filter".
     q: z.string().trim().max(39).optional(),
     from: dateKey.optional(),
@@ -152,7 +156,7 @@ const toHttpError = (error: GitHubError, res: Response): HttpError => {
 
 export const getLeaderboard = async (req: Request, res: Response): Promise<void> => {
     const { org } = orgParams.parse(req.params);
-    const { period, limit, offset, from, to, scope, q } = listQuery.parse(req.query);
+    const { period, limit, offset, from, to, scope, alumni, q } = listQuery.parse(req.query);
     const { rangeKey, customRange } = parseRange(period, from, to);
     // Matching is case-insensitive; ranks and totals below are computed after
     // filtering so a found contributor keeps their real position on the board.
@@ -177,16 +181,35 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
     // Global is everyone who contributed. Dev keeps only the Dev department, and
     // that is decided here, on the server: the filtered entries, totals and ranks
     // are all computed before anything is sent.
-    let contributors = snapshot.contributors;
+    let contributors: BoardEntry[] = snapshot.contributors;
     let audience = "all";
     if (scope === "dev") {
-        if (config.Mcid === undefined) {
+        if (config.Mcid === undefined || config.Mcid.DevRoleIds.length === 0) {
             throw new HttpError(503, "The Dev department filter is not set up on this server.");
         }
         const roster = await getDevRoster(config.Mcid);
         audience = roster.fingerprint;
         // Every Dev member is listed, including those with no activity in the window.
         contributors = buildDevBoard(contributors, roster.logins);
+    }
+
+    // Alumni are told apart by their Discord role. Hiding or isolating them must
+    // be exact, so it fails closed (503) like the Dev filter; the badge on the
+    // full board is a nice-to-have and simply disappears if MCID is down.
+    let alumniAudience = "none";
+    const alumniConfigured = config.Mcid !== undefined && config.Mcid.AlumniRoleIds.length > 0;
+    if (alumni !== "include" && !alumniConfigured) {
+        throw new HttpError(503, "The alumni filter is not set up on this server.");
+    }
+    if (alumniConfigured && config.Mcid !== undefined) {
+        try {
+            const roster = await getAlumniRoster(config.Mcid);
+            alumniAudience = roster.fingerprint;
+            contributors = applyAlumniFilter(contributors, roster.logins, alumni);
+        } catch (error) {
+            if (alumni !== "include") throw error;
+            logger.warn("alumni badges skipped: the alumni list is unavailable", { err: error });
+        }
     }
 
     // Kept so the UI can still show the real board size while displaying matches.
@@ -200,7 +223,7 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
     const entries = contributors.slice(offset, offset + limit);
     // Varies with the data, the audience, the projection, the range and the
     // search, so a stale list is never cached.
-    const etag = `W/"${snapshot.generatedAt.getTime()}-${scope}-${audience}-${contributors.length}-${limit}-${offset}-${rangeKey}-${query}"`;
+    const etag = `W/"${snapshot.generatedAt.getTime()}-${scope}-${audience}-${alumni}-${alumniAudience}-${contributors.length}-${limit}-${offset}-${rangeKey}-${query}"`;
 
     res.set("ETag", etag);
     if (req.fresh) {
@@ -216,6 +239,7 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
         windowFrom: snapshot.windowFrom,
         windowTo: snapshot.windowTo,
         scope,
+        alumni,
         boardTotal,
         total: contributors.length,
         count: entries.length,
@@ -233,6 +257,11 @@ export const getLeaderboardMeta = async (req: Request, res: Response): Promise<v
         org: org.toLowerCase(),
         orgCreatedAt,
         scoreWeights: config.Score,
+        // Which optional filters this server can answer, so the UI only offers those.
+        filters: {
+            dev: config.Mcid !== undefined && config.Mcid.DevRoleIds.length > 0,
+            alumni: config.Mcid !== undefined && config.Mcid.AlumniRoleIds.length > 0,
+        },
         snapshots,
     });
 };

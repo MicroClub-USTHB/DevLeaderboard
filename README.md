@@ -90,6 +90,21 @@ is then built from MCID: members holding a Dev role, with their linked GitHub ac
   `PUBLIC_URL`, `SESSION_SECRET`; see `backend/.env.example`). Off while `MCID_PROJECT_ID` is empty.
 - Register `<PUBLIC_URL>/api/auth/callback` as a redirect URI on the MCID project.
 
+## Alumni filter
+
+Next to Global / Dev, a third switch reads **All / Current members / Alumni only**. Alumni are
+members holding the Discord role named **Alumni**, read through MCID the same way as the Dev roles.
+
+- Turn it on with `MCID_ALUMNI_ROLE_IDS`: the id of the **Alumni** role (in Discord, enable
+  Developer Mode, then right-click the role › *Copy Role ID*). MCID matches roles by id, so the name
+  alone is not enough. Needs `MCID_URL` and `MCID_API_KEY`. The switch is hidden while it is empty.
+- The choice is kept in the URL (`?alumni=exclude` or `?alumni=only`), so a filtered view can be shared.
+- Ranks are renumbered within the filtered view, so *Current members* is a ranking of its own.
+- On the full board alumni get an **Alumni** badge.
+- Contributors who never linked their GitHub cannot be matched to a Discord role, so they count as
+  current members.
+- Filtering only hides rows in the response; no contributor data is changed or deleted.
+
 ## Stack
 
 **Backend** — Express 5 · TypeScript (ESM) · Mongoose · Node 22+ · GitHub GraphQL API (REST
@@ -228,7 +243,7 @@ All responses are JSON; errors use `{ "error": "..." }`.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/leaderboard/:org` | Snapshot from Mongo (never hits GitHub). `?period=month\|all\|custom&limit=1..100&offset=0..&q=login`, plus `from`/`to` for `custom`. `q` is a case-insensitive username substring filter. Supports ETag/304 |
+| `GET` | `/leaderboard/:org` | Snapshot from Mongo (never hits GitHub). `?period=month\|all\|custom&limit=1..100&offset=0..&q=login&alumni=include\|exclude\|only`, plus `from`/`to` for `custom`. `q` is a case-insensitive username substring filter. Supports ETag/304 |
 | `GET` | `/leaderboard/:org/meta` | Score weights, organization creation date, snapshot freshness |
 | `POST` | `/leaderboard/:org/refresh` | Trigger a refresh (spends GitHub quota). `?period=…`, `from`/`to` for custom, `force=1` to bypass the cache |
 | `GET` | `/health` | `{ "status": "ok" }` |

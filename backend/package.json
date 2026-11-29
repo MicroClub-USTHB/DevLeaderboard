@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"**/*.test.ts\"",
     "discord:report": "tsx scripts/sendDiscordReport.ts"
   },
   "keywords": [],

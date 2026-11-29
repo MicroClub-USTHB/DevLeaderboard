@@ -11,6 +11,8 @@ interface ContributorLinkProps {
     className?: string;
     /** Adds a small "you" marker for the signed-in contributor. */
     isYou?: boolean;
+    /** Adds an "Alumni" marker for members holding the Alumni role. */
+    isAlumni?: boolean;
 }
 
 /** Every login on the board is a GitHub account, so its profile lives at github.com/<login>. */
@@ -28,12 +30,13 @@ export const ContributorLink = ({
     nameClassName,
     className,
     isYou = false,
+    isAlumni = false,
 }: ContributorLinkProps): ReactNode => (
     <a
         href={githubProfileUrl(login)}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={`${login}${isYou ? " (you)" : ""} on GitHub (opens in a new tab)`}
+        aria-label={`${login}${isYou ? " (you)" : ""}${isAlumni ? " (alumni)" : ""} on GitHub (opens in a new tab)`}
         className={cn(
             "group flex min-w-0 items-center gap-3 rounded-md",
             "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500",
@@ -57,6 +60,11 @@ export const ContributorLink = ({
         {isYou && (
             <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-bold text-warning">
                 you
+            </span>
+        )}
+        {isAlumni && (
+            <span className="shrink-0 rounded-full bg-accent-600/10 px-1.5 py-0.5 text-[10px] font-bold text-accent-600">
+                Alumni
             </span>
         )}
     </a>

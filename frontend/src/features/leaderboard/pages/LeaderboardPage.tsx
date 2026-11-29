@@ -2,12 +2,21 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Inbox, RefreshCw, Search } from "lucide-react";
 import { ApiError } from "@/shared/api/client";
-import { hasSnapshot, PERIODS, SCOPES, type Period, type Scope } from "@/shared/api/types";
+import {
+    ALUMNI_MODES,
+    hasSnapshot,
+    PERIODS,
+    SCOPES,
+    type AlumniMode,
+    type Period,
+    type Scope,
+} from "@/shared/api/types";
 import { defaultCustomRange, validateRange, type DateRange } from "@/shared/lib/dates";
 import { formatDate, formatRelativeTime } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/States";
 import {
+    DEFAULT_ALUMNI_MODE,
     DEFAULT_PERIOD,
     DEFAULT_SCOPE,
     DEFAULT_VIEW_MODE,
@@ -16,7 +25,8 @@ import {
     VIEW_MODES,
     type ViewMode,
 } from "../constants";
-import { useFullLeaderboard, useLeaderboard } from "../api";
+import { useFullLeaderboard, useLeaderboard, useLeaderboardMeta } from "../api";
+import { AlumniSelector } from "../components/AlumniSelector";
 import { useLinkStatus } from "@/features/link/api";
 import { LinkGithubPanel } from "@/features/link/components/LinkGithubPanel";
 import { LeaderboardHero } from "../components/LeaderboardHero";
@@ -36,6 +46,9 @@ const isScope = (value: string | null): value is Scope =>
 
 const isViewMode = (value: string | null): value is ViewMode =>
     value !== null && (VIEW_MODES as readonly string[]).includes(value);
+
+const isAlumniMode = (value: string | null): value is AlumniMode =>
+    value !== null && (ALUMNI_MODES as readonly string[]).includes(value);
 
 const MAX_PAGE = 5_000;
 /** GitHub login limit, mirrored by the server's `q` validation. */
@@ -58,6 +71,14 @@ export const LeaderboardPage = (): ReactNode => {
     const scope: Scope = isScope(rawScope) ? rawScope : DEFAULT_SCOPE;
     const rawFrom = searchParams.get("from");
     const rawTo = searchParams.get("to");
+    // The alumni switch is only offered when the server has the Alumni role set up;
+    // otherwise any `alumni` in the URL is ignored and everyone is shown.
+    const meta = useLeaderboardMeta(org);
+    const alumniAvailable = meta.data?.filters?.alumni === true;
+    const rawAlumni = searchParams.get("alumni");
+    const alumniMode: AlumniMode =
+        alumniAvailable && isAlumniMode(rawAlumni) ? rawAlumni : DEFAULT_ALUMNI_MODE;
+    const alumniParam = alumniMode === DEFAULT_ALUMNI_MODE ? undefined : alumniMode;
     const rawView = searchParams.get("view");
     const viewMode: ViewMode = isViewMode(rawView) ? rawView : DEFAULT_VIEW_MODE;
     const showAll = viewMode === "all";
@@ -119,6 +140,7 @@ export const LeaderboardPage = (): ReactNode => {
         org,
         period,
         scope,
+        alumni: alumniParam,
         limit: PAGE_SIZE,
         offset,
         q: rawQuery.length > 0 ? rawQuery : undefined,
@@ -143,6 +165,7 @@ export const LeaderboardPage = (): ReactNode => {
             org,
             period,
             scope,
+            alumni: alumniParam,
             limit: 100,
             offset: 0,
             q: viewerLogin ?? undefined,
@@ -158,6 +181,7 @@ export const LeaderboardPage = (): ReactNode => {
             org,
             period,
             scope,
+            alumni: alumniParam,
             limit: 3,
             offset: 0,
             from: rangeFrom ?? undefined,
@@ -201,6 +225,18 @@ export const LeaderboardPage = (): ReactNode => {
         const params = new URLSearchParams(searchParams);
         if (next === DEFAULT_SCOPE) params.delete("scope");
         else params.set("scope", next);
+        params.delete("page");
+
+        setSearchParams(params, { replace: true });
+        scrollToBoard();
+    };
+
+    const changeAlumniMode = (next: AlumniMode): void => {
+        if (next === alumniMode) return;
+
+        const params = new URLSearchParams(searchParams);
+        if (next === DEFAULT_ALUMNI_MODE) params.delete("alumni");
+        else params.set("alumni", next);
         params.delete("page");
 
         setSearchParams(params, { replace: true });
@@ -315,6 +351,9 @@ export const LeaderboardPage = (): ReactNode => {
                         />
                     </label>
                     <ScopeSelector value={scope} onChange={changeScope} />
+                    {alumniAvailable && (
+                        <AlumniSelector value={alumniMode} onChange={changeAlumniMode} />
+                    )}
                     <TimelineSelector
                         value={period}
                         from={selectorRange.from}
@@ -374,6 +413,8 @@ export const LeaderboardPage = (): ReactNode => {
                             </span>{" "}
                             of <span className="text-ink-muted tabular">{snapshot.total}</span>{" "}
                             {scope === "dev" ? "Dev members" : "contributors"}
+                            {alumniMode === "exclude" && " (current members)"}
+                            {alumniMode === "only" && " (alumni)"}
                             {rawQuery.length > 0 && (
                                 <>
                                     {" "}
