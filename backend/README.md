@@ -145,8 +145,9 @@ A non-forced refresh serves a cached snapshot while it is fresh:
 | `all` | 24 hours |
 | `custom` | 24 hours |
 
-`force=1` (what the UI's **Refresh** button sends) bypasses the cache and always recomputes.
-Concurrent refreshes for the same key coalesce into a single GitHub run.
+`force=1` bypasses the cache and always recomputes. Concurrent forced refreshes for the same key
+coalesce with each other, but never with an ordinary refresh. Ordinary callers may join a forced run
+that is already in progress.
 
 ---
 
@@ -322,8 +323,9 @@ Key decisions:
 - **Layered:** routes → controllers → services → models. Controllers never touch GitHub
   directly; services never know about Express.
 - **ESM** with `.js` import suffixes; type-only imports use `import type`.
-- **Single-flight sync:** concurrent refreshes for the same `{org, period, rangeKey}` coalesce
-  into one GitHub collection run.
+- **Single-flight sync:** ordinary refreshes for the same `{org, period, rangeKey}` coalesce into
+  one GitHub collection run. Forced refreshes have their own flight and cannot be downgraded onto an
+  ordinary one.
 - **GraphQL batching:** contributions are queried 10 logins per request with variables only, never
   string-interpolated. Batches run with bounded concurrency (4); repository contributor scans use
   5.
