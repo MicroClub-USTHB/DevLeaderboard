@@ -22,3 +22,16 @@ export const SCOPE_LABELS: Record<Scope, string> = {
     global: "Global",
     dev: "Dev department",
 };
+
+/**
+ * How the table is laid out: `paged` shows `PAGE_SIZE` rows with page buttons,
+ * `all` shows the whole board in one scrollable list (`?view=all`).
+ */
+export const VIEW_MODES = ["paged", "all"] as const;
+export type ViewMode = (typeof VIEW_MODES)[number];
+export const DEFAULT_VIEW_MODE: ViewMode = "paged";
+
+export const VIEW_MODE_LABELS: Record<ViewMode, string> = {
+    paged: `${PAGE_SIZE} per page`,
+    all: "Show all",
+};
