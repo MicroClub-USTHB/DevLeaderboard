@@ -7,8 +7,16 @@ import { defaultCustomRange, validateRange, type DateRange } from "@/shared/lib/
 import { formatDate, formatRelativeTime } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/States";
-import { DEFAULT_PERIOD, DEFAULT_SCOPE, MAX_CUSTOM_DAYS, PAGE_SIZE } from "../constants";
-import { useLeaderboard } from "../api";
+import {
+    DEFAULT_PERIOD,
+    DEFAULT_SCOPE,
+    DEFAULT_VIEW_MODE,
+    MAX_CUSTOM_DAYS,
+    PAGE_SIZE,
+    VIEW_MODES,
+    type ViewMode,
+} from "../constants";
+import { useFullLeaderboard, useLeaderboard } from "../api";
 import { useLinkStatus } from "@/features/link/api";
 import { LinkGithubPanel } from "@/features/link/components/LinkGithubPanel";
 import { LeaderboardHero } from "../components/LeaderboardHero";
@@ -18,12 +26,16 @@ import { ScoreCards } from "../components/ScoreCards";
 import { ScoreTable } from "../components/ScoreTable";
 import { StaleDataBanner } from "../components/StaleDataBanner";
 import { TimelineSelector, type TimelineSelection } from "../components/TimelineSelector";
+import { ViewModeSelector } from "../components/ViewModeSelector";
 
 const isPeriod = (value: string | null): value is Period =>
     value !== null && (PERIODS as readonly string[]).includes(value);
 
 const isScope = (value: string | null): value is Scope =>
     value !== null && (SCOPES as readonly string[]).includes(value);
+
+const isViewMode = (value: string | null): value is ViewMode =>
+    value !== null && (VIEW_MODES as readonly string[]).includes(value);
 
 const MAX_PAGE = 5_000;
 /** GitHub login limit, mirrored by the server's `q` validation. */
@@ -46,7 +58,11 @@ export const LeaderboardPage = (): ReactNode => {
     const scope: Scope = isScope(rawScope) ? rawScope : DEFAULT_SCOPE;
     const rawFrom = searchParams.get("from");
     const rawTo = searchParams.get("to");
-    const page = parsePage(searchParams.get("page"));
+    const rawView = searchParams.get("view");
+    const viewMode: ViewMode = isViewMode(rawView) ? rawView : DEFAULT_VIEW_MODE;
+    const showAll = viewMode === "all";
+    // "Show all" is one list starting at rank 1, whatever `page` the URL holds.
+    const page = showAll ? 1 : parsePage(searchParams.get("page"));
     const offset = (page - 1) * PAGE_SIZE;
     const rawQuery = searchParams.get("q") ?? "";
     const [queryInput, setQueryInput] = useState(rawQuery);
@@ -99,7 +115,7 @@ export const LeaderboardPage = (): ReactNode => {
         setSearchParams(params, { replace: true });
     }, [rangeFrom, rangeTo, rawFrom, rawTo, searchParams, setSearchParams]);
 
-    const leaderboard = useLeaderboard({
+    const boardParams = {
         org,
         period,
         scope,
@@ -108,7 +124,11 @@ export const LeaderboardPage = (): ReactNode => {
         q: rawQuery.length > 0 ? rawQuery : undefined,
         from: rangeFrom ?? undefined,
         to: rangeTo ?? undefined,
-    });
+    };
+    // Only the active mode fetches; both hooks are always called (rules of hooks).
+    const pagedBoard = useLeaderboard(boardParams, !showAll);
+    const fullBoard = useFullLeaderboard(boardParams, showAll);
+    const leaderboard = showAll ? fullBoard : pagedBoard;
 
     // The linked GitHub login is the only viewer identity the board can match.
     const linkStatus = useLinkStatus();
@@ -152,6 +172,10 @@ export const LeaderboardPage = (): ReactNode => {
             ? podiumBoard.data.entries
             : undefined;
 
+    const scrollToBoard = (): void => {
+        document.getElementById("board")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+
     const changeTimeline = (selection: TimelineSelection): void => {
         const params = new URLSearchParams(searchParams);
         params.set("period", selection.period);
@@ -170,6 +194,7 @@ export const LeaderboardPage = (): ReactNode => {
         }
 
         setSearchParams(params, { replace: true });
+        scrollToBoard();
     };
 
     const changeScope = (next: Scope): void => {
@@ -179,6 +204,20 @@ export const LeaderboardPage = (): ReactNode => {
         params.delete("page");
 
         setSearchParams(params, { replace: true });
+        scrollToBoard();
+    };
+
+    const changeViewMode = (next: ViewMode): void => {
+        if (next === viewMode) return;
+
+        const params = new URLSearchParams(searchParams);
+        if (next === DEFAULT_VIEW_MODE) params.delete("view");
+        else params.set("view", next);
+        params.delete("page");
+
+        setSearchParams(params, { replace: true });
+        // Either way the list starts again from rank 1.
+        scrollToBoard();
     };
 
     const goToPage = (next: number): void => {
@@ -220,21 +259,22 @@ export const LeaderboardPage = (): ReactNode => {
               ? [...snapshot.entries, viewerEntry]
               : snapshot.entries;
 
-    const totalPages = snapshot === null ? 1 : Math.max(1, Math.ceil(snapshot.total / PAGE_SIZE));
+    const totalPages =
+        snapshot === null || showAll ? 1 : Math.max(1, Math.ceil(snapshot.total / PAGE_SIZE));
     const firstShown = snapshot === null || snapshot.entries.length === 0 ? 0 : offset + 1;
-    const lastShown = snapshot === null ? 0 : offset + snapshot.entries.length;
+    const lastShown = snapshot === null ? 0 : offset + displayEntries.length;
 
     // Keep a hand-edited page number inside the real range. This also covers a
     // refresh that shrinks the board below the current page.
     useEffect(() => {
-        if (snapshot === null || page <= totalPages) return;
+        if (snapshot === null || showAll || page <= totalPages) return;
 
         const params = new URLSearchParams(searchParams);
         if (totalPages <= 1) params.delete("page");
         else params.set("page", String(totalPages));
 
         setSearchParams(params, { replace: true });
-    }, [snapshot, page, totalPages, searchParams, setSearchParams]);
+    }, [snapshot, showAll, page, totalPages, searchParams, setSearchParams]);
 
     return (
         <div className="space-y-6">
@@ -348,20 +388,23 @@ export const LeaderboardPage = (): ReactNode => {
                             )}
                         </p>
 
-                        {rawQuery.length === 0 && (
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-faint">
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="size-2 rounded-full bg-success" aria-hidden />
-                                    Top 4
-                                </span>
-                                {snapshot.total > 7 && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                            {rawQuery.length === 0 && (
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-faint">
                                     <span className="inline-flex items-center gap-1.5">
-                                        <span className="size-2 rounded-full bg-danger" aria-hidden />
-                                        Bottom 3
+                                        <span className="size-2 rounded-full bg-success" aria-hidden />
+                                        Top 4
                                     </span>
-                                )}
-                            </div>
-                        )}
+                                    {snapshot.total > 7 && (
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span className="size-2 rounded-full bg-danger" aria-hidden />
+                                            Bottom 3
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+                            <ViewModeSelector value={viewMode} onChange={changeViewMode} />
+                        </div>
                     </div>
 
                     {snapshot.entries.length === 0 ? (

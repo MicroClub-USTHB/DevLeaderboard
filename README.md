@@ -84,7 +84,7 @@ their GitHub username, and it is sent to an MCID inbound webhook that stores the
 is then built from MCID: members holding a Dev role, with their linked GitHub account.
 
 - Backend: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `GET /link/me`, `POST /link/github`.
-  Login uses a signed single-use state cookie and a signed one-hour session cookie; the MCID API key and
+  Login uses a signed single-use state cookie and a signed 30-day sliding session cookie; the MCID API key and
   webhook secret never reach the browser.
 - Turn it on with `MCID_PROJECT_ID` (plus `MCID_SERVER_ID`, `MCID_WEBHOOK_ID`, `MCID_WEBHOOK_SECRET`,
   `PUBLIC_URL`, `SESSION_SECRET`; see `backend/.env.example`). Off while `MCID_PROJECT_ID` is empty.
