@@ -5,6 +5,7 @@ import { formatNumber } from "@/shared/lib/format";
 import { rankZone, type RankZone } from "../rankZone";
 import { ContributorLink } from "./ContributorLink";
 import { RankBadge } from "./RankBadge";
+import { RankMovement } from "./RankMovement";
 
 interface ScoreTableProps {
     entries: LeaderboardEntry[];
@@ -36,7 +37,7 @@ export const ScoreTable = ({ entries, total, viewerLogin }: ScoreTableProps): Re
                             scope="col"
                             className={[
                                 "px-4 py-3 text-xs font-bold text-accent-700",
-                                index === 0 ? "w-16" : "",
+                                index === 0 ? "w-24" : "",
                                 index === 1 ? "w-auto" : "text-right",
                                 index === HEADERS.length - 1 ? "text-right" : "",
                             ].join(" ")}
@@ -64,7 +65,10 @@ export const ScoreTable = ({ entries, total, viewerLogin }: ScoreTableProps): Re
                             )}
                         >
                             <td className="px-4 py-3">
-                                <RankBadge rank={entry.rank} zone={zone} isYou={isYou} />
+                                <div className="flex items-center gap-1.5">
+                                    <RankBadge rank={entry.rank} zone={zone} isYou={isYou} />
+                                    <RankMovement change={entry.rankChange} />
+                                </div>
                             </td>
                             <td className="px-4 py-3">
                                 <ContributorLink
