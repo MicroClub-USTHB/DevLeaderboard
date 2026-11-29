@@ -511,6 +511,8 @@ interface CommitRest {
     sha: string;
     author: RestUser | null;
     committer: RestUser | null;
+    /** Merge commits have more than one parent and are not authored work. */
+    parents?: { sha: string }[];
     /** Commit metadata; branch scans filter by date server-side instead. */
     commit?: {
         message?: string;
@@ -556,6 +558,9 @@ const toRestUser = (user: RestUser | null | undefined): UserNode | undefined => 
 
 const commitUser = (commit: CommitRest): UserNode | undefined =>
     toRestUser(commit.author) ?? toRestUser(commit.committer);
+
+/** A merge commit joins histories; crediting it to the merger is a free point. */
+const isMergeCommit = (commit: CommitRest): boolean => (commit.parents?.length ?? 0) > 1;
 
 /**
  * Stable identity across a rebase: rewriting keeps the Git author metadata,
@@ -737,6 +742,7 @@ const prepareRepo = async (repo: RepoRest, context: ScanContext): Promise<RepoPl
             if (user !== undefined) recordUser(context, user);
 
             if (!external) context.orgCommits.add(commit.sha);
+            if (isMergeCommit(commit)) return;
 
             // REST is the source of truth for commits: one shared set dedupes
             // SHAs across branches, repos and the extra/full counting paths.
@@ -772,6 +778,7 @@ const scanExtraBranches = async (plan: RepoPlan, context: ScanContext): Promise<
     await mapWithConcurrency(extraBranches, BRANCH_CONCURRENCY, async (branch) => {
         await forEachCommit(repo, branch.name, context, (commit) => {
             if (!external) context.orgCommits.add(commit.sha);
+            if (isMergeCommit(commit)) return;
 
             const user = commitUser(commit);
             if (user === undefined) return;
@@ -796,6 +803,7 @@ const creditCommit = (plan: RepoPlan, context: ScanContext, commit: CommitRest):
 
     const user = commitUser(commit);
     if (user !== undefined) recordUser(context, user);
+    if (isMergeCommit(commit)) return;
 
     if (context.countedCommits.has(commit.sha)) return;
     if (external && context.orgCommits.has(commit.sha)) return;
@@ -806,13 +814,6 @@ const creditCommit = (plan: RepoPlan, context: ScanContext, commit: CommitRest):
     } else if (extra !== null && user !== undefined) {
         addActivity(extra, user, "commits");
     }
-};
-
-const commitAuthoredAt = (commit: CommitRest): number | null => {
-    const value = commit.commit?.author?.date ?? commit.commit?.committer?.date;
-    if (value === undefined) return null;
-    const at = Date.parse(value);
-    return Number.isNaN(at) ? null : at;
 };
 
 /**
@@ -845,21 +846,19 @@ const scanMergedPullCommits = async (
     pull: PullRest,
     plan: RepoPlan,
     context: ScanContext,
-    from: number,
-    to: number,
 ): Promise<void> => {
     const mergeSha = pull.merge_commit_sha;
     if (mergeSha === null) return;
 
     const commits: CommitRest[] = [];
     try {
+        // A PR merged in the window counts all of its commits. Filtering them
+        // by author date would reward a rebase (rewritten commits get new dates)
+        // and hide a squash of work that started in an earlier window.
         for await (const commit of context.client.paginateRest<CommitRest>(
             `/repos/${plan.repo.full_name}/pulls/${pull.number}/commits?per_page=100`,
         )) {
-            const authoredAt = commitAuthoredAt(commit);
-            if (authoredAt !== null && authoredAt >= from && authoredAt <= to) {
-                commits.push(commit);
-            }
+            commits.push(commit);
         }
     } catch (error) {
         if (!isSkippableRepoError(error)) throw error;
@@ -883,7 +882,11 @@ const scanMergedPullCommits = async (
     const rebased = mergeIdentity !== undefined &&
         commits.some((commit) => commitIdentity(commit) === mergeIdentity);
 
-    if (allShasCounted || rebased) {
+    // A rebase has no squash commit. Its last rewritten commit can still end
+    // in "(#N)", so do not subtract a credit that was never given.
+    if (rebased) return;
+
+    if (allShasCounted) {
         // The squash commit on the base branch duplicates the originals even
         // when they were also scanned from a surviving head branch.
         if (squash) deductSquashCommit(context, pull);
@@ -969,7 +972,7 @@ const scanPullRequests = async (plan: RepoPlan, context: ScanContext): Promise<v
                 mergedAt >= from &&
                 mergedAt <= to
             ) {
-                await scanMergedPullCommits(pull, plan, context, from, to);
+                await scanMergedPullCommits(pull, plan, context);
             }
 
             if (full === null) continue;

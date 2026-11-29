@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { CollectorClient } from "./collector.js";
+
+process.env.GITHUB_TOKEN ??= "test-token";
+process.env.LEADERBOARD_ORGS ??= "";
+process.env.LEADERBOARD_EXTRA_REPOS ??= "";
+
+const { collectContributions } = await import("./collector.js");
+
+const NOW = new Date("2026-11-29T12:00:00.000Z");
+const OCT = "2026-10-05T10:00:00.000Z";
+const NOV = "2026-11-10T10:00:00.000Z";
+const MERGED = "2026-11-15T10:00:00.000Z";
+
+const user = (login: string) => ({
+    login,
+    id: login.length,
+    node_id: `node_${login}`,
+    avatar_url: "",
+});
+
+const commit = (
+    sha: string,
+    login: string,
+    message: string,
+    authoredAt: string,
+    parents: string[] = [sha.slice(0, -1) + "0"],
+): Record<string, unknown> => ({
+    sha,
+    author: user(login),
+    committer: user(login),
+    parents: parents.map((p) => ({ sha: p })),
+    commit: {
+        message,
+        author: { name: login, email: `${login}@example.com`, date: authoredAt },
+        committer: { date: authoredAt },
+    },
+});
+
+const pull = (number: number, mergeSha: string) => ({
+    number,
+    user: user("alice"),
+    created_at: "2026-10-01T00:00:00.000Z",
+    updated_at: MERGED,
+    closed_at: MERGED,
+    merged_at: MERGED,
+    merge_commit_sha: mergeSha,
+});
+
+const fakeClient = (
+    baseCommits: Record<string, unknown>[],
+    pulls: Record<string, unknown>[],
+    pullCommits: Record<number, Record<string, unknown>[]>,
+): CollectorClient => {
+    const routes = new Map<string, Record<string, unknown>[]>([
+        ["/orgs/TestOrg/repos?", [{ full_name: "TestOrg/repo", fork: false, private: false, default_branch: "main" }]],
+        ["/repos/TestOrg/repo/contributors?", []],
+        ["/orgs/TestOrg/outside_collaborators?", []],
+        ["/repos/TestOrg/repo/branches?", [{ name: "main" }]],
+        ["/repos/TestOrg/repo/commits?", baseCommits],
+        ["/repos/TestOrg/repo/pulls?", pulls],
+        ["/repos/TestOrg/repo/issues?", []],
+    ]);
+    for (const [number, commits] of Object.entries(pullCommits)) {
+        routes.set(`/repos/TestOrg/repo/pulls/${number}/commits?`, commits);
+        routes.set(`/repos/TestOrg/repo/pulls/${number}/reviews?`, []);
+    }
+
+    return {
+        graphql: async <T>(query: string, variables: Record<string, unknown> = {}): Promise<T> => {
+            if (query.includes("membersWithRole")) {
+                return {
+                    organization: {
+                        id: "org-1",
+                        login: "TestOrg",
+                        createdAt: "2020-01-01T00:00:00.000Z",
+                        membersWithRole: {
+                            nodes: [],
+                            pageInfo: { hasNextPage: false, endCursor: null },
+                        },
+                    },
+                } as T;
+            }
+            const result: Record<string, unknown> = {};
+            Object.entries(variables)
+                .filter(([key]) => /^l\d+$/.test(key))
+                .forEach(([key, login]) => {
+                    result[key.replace("l", "u")] = {
+                        id: `node_${login}`,
+                        login,
+                        avatarUrl: "",
+                        contributionsCollection: {
+                            totalCommitContributions: 0,
+                            totalPullRequestContributions: 0,
+                            totalPullRequestReviewContributions: 0,
+                            totalIssueContributions: 0,
+                        },
+                    };
+                });
+            return result as T;
+        },
+        paginateRest: async function* <T>(path: string): AsyncGenerator<T, void, undefined> {
+            for (const [prefix, items] of routes) {
+                if (path.startsWith(prefix)) {
+                    for (const item of items) yield item as T;
+                    return;
+                }
+            }
+        },
+    };
+};
+
+const commitsFor = (login: string) => async (
+    client: CollectorClient,
+): Promise<number> => {
+    const result = await collectContributions("TestOrg", "month", NOW, undefined, client);
+    return result.contributors.find((entry) => entry.login === login)?.commits ?? 0;
+};
+
+test("a squash of a PR started last month credits all of its commits", async () => {
+    const originals = [
+        commit("o1", "alice", "first", OCT),
+        commit("o2", "alice", "second", OCT),
+        commit("o3", "alice", "third", OCT),
+    ];
+    const client = fakeClient(
+        [commit("squash", "alice", "Feature (#7)", MERGED)],
+        [pull(7, "squash")],
+        { 7: originals },
+    );
+    assert.equal(await commitsFor("alice")(client), 3);
+});
+
+test("a rebase of the same PR also credits three commits", async () => {
+    const rewritten = [
+        commit("r1", "alice", "first", OCT, ["p1"]),
+        commit("r2", "alice", "second", OCT, ["r1"]),
+        commit("r3", "alice", "third", OCT, ["r2"]),
+    ];
+    const originals = [
+        commit("o1", "alice", "first", OCT),
+        commit("o2", "alice", "second", OCT),
+        commit("o3", "alice", "third", OCT),
+    ];
+    const client = fakeClient(rewritten, [pull(8, "r3")], { 8: originals });
+    assert.equal(await commitsFor("alice")(client), 3);
+});
+
+test("a true merge does not give the merger a free commit", async () => {
+    const originals = [
+        commit("o1", "alice", "first", NOV),
+        commit("o2", "alice", "second", NOV),
+        commit("o3", "alice", "third", NOV),
+    ];
+    const mergeCommit = commit("merge", "bob", "Merge pull request #9 from alice/feature", MERGED, ["o3", "other"]);
+    const client = fakeClient(
+        [...originals, mergeCommit],
+        [pull(9, "merge")],
+        { 9: originals },
+    );
+    assert.equal(await commitsFor("alice")(client), 3);
+    assert.equal(await commitsFor("bob")(client), 0);
+});
+
+test("a rebased commit titled (#N) does not lose a credit", async () => {
+    const rewritten = [
+        commit("r1", "alice", "first", OCT, ["p1"]),
+        commit("r2", "alice", "second", OCT, ["r1"]),
+        commit("r3", "alice", "Fix thing (#42)", OCT, ["r2"]),
+    ];
+    const originals = [
+        commit("o1", "alice", "first", OCT),
+        commit("o2", "alice", "second", OCT),
+        commit("o3", "alice", "Fix thing (#42)", OCT),
+    ];
+    const client = fakeClient(rewritten, [pull(42, "r3")], { 42: originals });
+    assert.equal(await commitsFor("alice")(client), 3);
+});
