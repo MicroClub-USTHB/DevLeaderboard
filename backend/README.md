@@ -331,12 +331,14 @@ Key decisions:
   5.
 - **All-branch repository scan:** every visible repository (forks included) is read in two passes.
   The first pass counts default/`gh-pages` commits and records their SHAs; the second pass adds
-  non-default-branch commits, PRs closed/merged after being opened, and solved issues. Merged PRs
-  add their original commits from `/pulls/{n}/commits` when the head branch is not scannable. Every
-  commit SHA is checked against one global set before being credited. A rebase merge is recognised
-  when `merge_commit_sha` is a rewritten copy of a PR commit (matched by Git author metadata, date
-  and message); its originals are then treated as already credited, which is correct because GitHub
-  rewrites every non-empty commit. Scans use bounded concurrency (3 repositories, 4 branches).
+  non-default-branch commits, PRs closed/merged after being opened, and solved issues. Every PR
+  merged in the window reads its original commits from `/pulls/{n}/commits`, regardless of when they
+  were authored, so squash, rebase and merge commits produce the same count. Every commit SHA is
+  checked against one global set before being credited. A rebase merge is recognised when
+  `merge_commit_sha` is a rewritten copy of a PR commit (matched by Git author metadata, date and
+  message); its originals are then treated as already credited. Merge commits have more than one
+  parent and are not credited to the merger. Scans use bounded concurrency (3 repositories,
+  4 branches).
 - **Member discovery:** `membersWithRole` when the token may read it; otherwise public members +
   contributors of every visible repository. Repository contributors are unioned on **both** paths,
   and the repository scan also discovers PR authors, reviewers and issue participants who never

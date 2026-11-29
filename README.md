@@ -158,7 +158,9 @@ and the next one takes over.
 Activity is counted from **every branch** of every visible repository, not just the default branch.
 That includes unmerged feature-branch commits, PRs opened or closed/merged in the window, every
 submitted review, and issues opened or solved in the window. Commits are deduplicated by SHA, so a
-merge that makes the same commit reachable from several branches is counted once.
+merge that makes the same commit reachable from several branches is counted once. A PR merged in the
+window credits all of its commits, so squash, rebase and merge commits produce the same count. Merge
+commits themselves are not credited to the person who merged.
 
 If a contributor works in a private repository the token cannot access, they cannot appear on the
 board. Grant the token access to those repositories, or use a classic PAT with `repo` + `read:user`.
@@ -212,10 +214,10 @@ frontend/
    from commits, PRs, reviews and issues. GraphQL's `contributionsCollection` supplies PR, review
    and issue totals, but not commits: GitHub's contribution graph omits commits it does not credit,
    so relying on it would undercount. The scan also adds PRs closed/merged after they were opened
-   and issues solved by someone other than the opener. For merged PRs whose head branch was deleted
-   or lives in a fork, the original commits are read from `/pulls/{n}/commits`; commits already
-   credited on the base branch — including rebased copies — are recognised and skipped so a change
-   is counted once. Any repository listed in `LEADERBOARD_EXTRA_REPOS` is scanned the same way and
+   and issues solved by someone other than the opener. Every PR merged in the window reads its
+   original commits from `/pulls/{n}/commits`. Commits already credited on the base branch,
+   including rebased copies, are skipped so a change is counted once. Merge commits are ignored.
+   Any repository listed in `LEADERBOARD_EXTRA_REPOS` is scanned the same way and
    merged in, even though it is outside the organization. Multi-year windows are split into ≤364-day
    chunks because GitHub caps a single range at one year.
 2. **Score** — commits, pull requests, reviews and issues are weighted into one number; ties break
