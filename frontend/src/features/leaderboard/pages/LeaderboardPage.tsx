@@ -172,6 +172,10 @@ export const LeaderboardPage = (): ReactNode => {
             ? podiumBoard.data.entries
             : undefined;
 
+    const scrollToBoard = (): void => {
+        document.getElementById("board")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+
     const changeTimeline = (selection: TimelineSelection): void => {
         const params = new URLSearchParams(searchParams);
         params.set("period", selection.period);
@@ -190,6 +194,7 @@ export const LeaderboardPage = (): ReactNode => {
         }
 
         setSearchParams(params, { replace: true });
+        scrollToBoard();
     };
 
     const changeScope = (next: Scope): void => {
@@ -199,6 +204,7 @@ export const LeaderboardPage = (): ReactNode => {
         params.delete("page");
 
         setSearchParams(params, { replace: true });
+        scrollToBoard();
     };
 
     const changeViewMode = (next: ViewMode): void => {
@@ -211,7 +217,7 @@ export const LeaderboardPage = (): ReactNode => {
 
         setSearchParams(params, { replace: true });
         // Either way the list starts again from rank 1.
-        document.getElementById("board")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        scrollToBoard();
     };
 
     const goToPage = (next: number): void => {
@@ -256,7 +262,7 @@ export const LeaderboardPage = (): ReactNode => {
     const totalPages =
         snapshot === null || showAll ? 1 : Math.max(1, Math.ceil(snapshot.total / PAGE_SIZE));
     const firstShown = snapshot === null || snapshot.entries.length === 0 ? 0 : offset + 1;
-    const lastShown = snapshot === null ? 0 : offset + snapshot.entries.length;
+    const lastShown = snapshot === null ? 0 : offset + displayEntries.length;
 
     // Keep a hand-edited page number inside the real range. This also covers a
     // refresh that shrinks the board below the current page.

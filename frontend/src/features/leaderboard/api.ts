@@ -4,6 +4,7 @@ import {
     hasSnapshot,
     type LeaderboardMeta,
     type LeaderboardResult,
+    type LeaderboardSnapshot,
     type Period,
     type Scope,
     type RefreshResponse,
@@ -111,6 +112,14 @@ const fetchPage = (params: LeaderboardParams, offset: number): Promise<Leaderboa
         { etag: true },
     );
 
+/** Pages from different snapshots cannot be joined without repeating or skipping ranks. */
+const sameSnapshot = (first: LeaderboardSnapshot, page: LeaderboardSnapshot): boolean =>
+    first.generatedAt === page.generatedAt &&
+    first.total === page.total &&
+    first.boardTotal === page.boardTotal &&
+    first.windowFrom === page.windowFrom &&
+    first.windowTo === page.windowTo;
+
 /**
  * Every page of the board joined into one result. The pages must come from the
  * same snapshot: if a refresh lands between two requests, the read starts over
@@ -128,10 +137,11 @@ const fetchFullBoard = async (params: LeaderboardParams): Promise<LeaderboardRes
             ),
         );
 
-        const consistent = rest.every(
-            (page) => hasSnapshot(page) && page.generatedAt === first.generatedAt,
-        );
-        if (!consistent && attempt < 2) continue;
+        const consistent = rest.every((page) => hasSnapshot(page) && sameSnapshot(first, page));
+        if (!consistent) {
+            if (attempt < 2) continue;
+            throw new Error("The leaderboard changed while loading. Please try again.");
+        }
 
         const entries = [first, ...rest].flatMap((page) => (hasSnapshot(page) ? page.entries : []));
         return { ...first, count: entries.length, entries };
