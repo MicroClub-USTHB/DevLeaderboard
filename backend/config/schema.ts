@@ -105,19 +105,29 @@ const logConfigSchema = z.object({
     Level: z.enum(["debug", "info", "warn", "error"], "LOG_LEVEL must be debug, info, warn or error"),
 });
 
-// The Dev department filter. MCID says who that is: members holding one of
-// these Discord roles, with the GitHub account they linked. Optional: without
-// it the Global view works and the Dev filter answers 503.
-const mcidConfigSchema = z.object({
-    /** MCID API root, including /api (e.g. https://mcid-api.microclub.info/api). */
-    Url: z.string().url("MCID_URL must be a valid URL").transform((url) => url.replace(/\/+$/, "")),
-    ApiKey: z.string().min(1, "MCID_API_KEY is required"),
-    DevRoleIds: z
-        .array(z.string().regex(/^\d{17,20}$/, "MCID_DEV_ROLE_IDS entries must be Discord role ids"))
-        .min(1, "MCID_DEV_ROLE_IDS needs at least one Discord role id"),
-    /** How long the Dev list is reused before MCID is asked again. */
-    CacheTtlMs: z.coerce.number().int().positive(),
-});
+// Role-based filters. MCID says who holds a Discord role, with the GitHub
+// account they linked: the Dev department (Dev filter) and the alumni (alumni
+// filter). Each is optional: an empty list turns that filter off (503), and the
+// Global view always works.
+const mcidConfigSchema = z
+    .object({
+        /** MCID API root, including /api (e.g. https://mcid-api.microclub.info/api). */
+        Url: z.string().url("MCID_URL must be a valid URL").transform((url) => url.replace(/\/+$/, "")),
+        ApiKey: z.string().min(1, "MCID_API_KEY is required"),
+        DevRoleIds: z.array(
+            z.string().regex(/^\d{17,20}$/, "MCID_DEV_ROLE_IDS entries must be Discord role ids"),
+        ),
+        /** The Discord role named "Alumni" (its id; MCID matches roles by id). */
+        AlumniRoleIds: z.array(
+            z.string().regex(/^\d{17,20}$/, "MCID_ALUMNI_ROLE_IDS entries must be Discord role ids"),
+        ),
+        /** How long a role list is reused before MCID is asked again. */
+        CacheTtlMs: z.coerce.number().int().positive(),
+    })
+    .refine(
+        (mcid) => mcid.DevRoleIds.length > 0 || mcid.AlumniRoleIds.length > 0,
+        "MCID_DEV_ROLE_IDS or MCID_ALUMNI_ROLE_IDS needs at least one Discord role id",
+    );
 
 // "Link your GitHub": members sign in with MCID and submit their GitHub username
 // to an MCID inbound webhook (identityMapping github), which fills the Dev list.

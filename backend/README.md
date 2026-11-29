@@ -169,6 +169,12 @@ Query params:
 - `from`, `to` — required for `custom`; `YYYY-MM-DD`
 - `limit` — `1..100` (default `50`)
 - `offset` — number of ranked contributors to skip (default `0`), for pagination
+- `scope` — `global` (default) \| `dev` (Dev department only; `503` unless `MCID_DEV_ROLE_IDS` is set)
+- `alumni` — `include` (default, everyone) \| `exclude` (current members only) \| `only` (alumni
+  only). Alumni hold the Discord role named **Alumni** (`MCID_ALUMNI_ROLE_IDS`). `exclude`/`only`
+  answer `503` when it is not configured or MCID cannot be reached. Ranks are renumbered 1..n within
+  the filtered view; with the role configured every entry carries `"alumni": true|false`. Filtering
+  never changes the stored snapshot.
 - `q` — case-insensitive substring match on GitHub logins (max 39 chars). Filtering happens after
   ranking, so a match keeps its real `rank`; `total` becomes the number of matches and `boardTotal`
   stays the size of the unfiltered board.
@@ -198,7 +204,7 @@ Query params:
 - **`400`** for an invalid `org`, `period`, `limit`, `offset`, `q`, or custom range (missing dates,
   `from > to`, future `to`, more than 366 days).
 - **`ETag` / `304`:** every `200` carries a weak ETag derived from `generatedAt`, scope, audience,
-  contributor count, `limit`, `offset`, `rangeKey` and `q`. Send it back as `If-None-Match` to get a
+  alumni mode and list, contributor count, `limit`, `offset`, `rangeKey` and `q`. Send it back as `If-None-Match` to get a
   bodyless `304`.
 
 ### `GET /leaderboard/:org/meta`
@@ -208,6 +214,8 @@ Query params:
   "org": "microclub-usthb",
   "orgCreatedAt": "2018-10-13T21:55:27.000Z",
   "scoreWeights": { "Commit": 5, "PullRequest": 10, "Review": 3, "Issue": 2 },
+  // Optional filters this server can answer; the UI hides the ones that are off.
+  "filters": { "dev": true, "alumni": true },
   "snapshots": [
     { "period": "month", "rangeKey": "", "orgCreatedAt": "...",
       "windowFrom": "...", "windowTo": "...", "generatedAt": "..." }

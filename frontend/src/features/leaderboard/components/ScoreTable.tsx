@@ -37,7 +37,10 @@ export const ScoreTable = ({ entries, total, viewerLogin }: ScoreTableProps): Re
                             className={[
                                 "px-4 py-3 text-xs font-bold text-accent-700",
                                 index === 0 ? "w-16" : "",
+                                // Numbers get a fixed width so the name column keeps the rest,
+                                // with room for the "you" and "Alumni" markers.
                                 index === 1 ? "w-auto" : "text-right",
+                                index >= 2 ? "w-24" : "",
                                 index === HEADERS.length - 1 ? "text-right" : "",
                             ].join(" ")}
                         >
@@ -74,6 +77,7 @@ export const ScoreTable = ({ entries, total, viewerLogin }: ScoreTableProps): Re
                                     avatarClassName="bg-overlay"
                                     nameClassName="text-sm font-medium text-ink"
                                     isYou={isYou}
+                                    isAlumni={entry.alumni === true}
                                 />
                             </td>
                             <td className={`${cellClass} text-right`}>

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request, type ApiError } from "@/shared/api/client";
 import {
     hasSnapshot,
+    type AlumniMode,
     type LeaderboardMeta,
     type LeaderboardResult,
     type LeaderboardSnapshot,
@@ -17,6 +18,8 @@ export interface LeaderboardParams {
     org: string;
     period: Period;
     scope: Scope;
+    /** Omitted or `include`: everyone. */
+    alumni?: AlumniMode;
     limit: number;
     /** Ranked contributors to skip, for server-side pagination. */
     offset: number;
@@ -54,6 +57,7 @@ const leaderboardKey = (params: LeaderboardParams): readonly unknown[] => [
     params.org.toLowerCase(),
     params.period,
     params.scope,
+    params.alumni ?? "include",
     rangeKeyOf(params),
     params.q ?? "",
     params.limit,
@@ -68,6 +72,7 @@ const buildQuery = (params: LeaderboardParams): string => {
     });
 
     if (params.scope !== "global") query.set("scope", params.scope);
+    if (params.alumni !== undefined && params.alumni !== "include") query.set("alumni", params.alumni);
     if (params.q !== undefined && params.q.length > 0) query.set("q", params.q);
 
     if (params.period === "custom" && params.from !== undefined && params.to !== undefined) {

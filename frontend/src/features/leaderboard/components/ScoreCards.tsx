@@ -48,6 +48,7 @@ export const ScoreCards = ({ entries, total, viewerLogin }: ScoreCardsProps): Re
                             avatarClassName="bg-overlay"
                             nameClassName="text-sm font-medium text-ink"
                             isYou={isYou}
+                            isAlumni={entry.alumni === true}
                         />
                         <span className="text-sm font-semibold text-ink tabular">
                             {formatNumber(entry.score)}

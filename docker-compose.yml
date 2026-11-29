@@ -28,6 +28,7 @@ services:
       MCID_URL: ${MCID_URL:-}
       MCID_API_KEY: ${MCID_API_KEY:-}
       MCID_DEV_ROLE_IDS: ${MCID_DEV_ROLE_IDS:-}
+      MCID_ALUMNI_ROLE_IDS: ${MCID_ALUMNI_ROLE_IDS:-}
       MCID_ROSTER_TTL_MS: ${MCID_ROSTER_TTL_MS:-600000}
       # Optional: the daily Discord report. Leave the webhook empty to turn it off.
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}

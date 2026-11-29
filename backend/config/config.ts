@@ -40,10 +40,13 @@ function readGitHubAppKey(): string {
 }
 
 function loadConfig(): Config {
-    const devRoleIds = (process.env.MCID_DEV_ROLE_IDS ?? "")
-        .split(",")
-        .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0);
+    const roleIds = (value: string | undefined): string[] =>
+        (value ?? "")
+            .split(",")
+            .map((entry) => entry.trim())
+            .filter((entry) => entry.length > 0);
+    const devRoleIds = roleIds(process.env.MCID_DEV_ROLE_IDS);
+    const alumniRoleIds = roleIds(process.env.MCID_ALUMNI_ROLE_IDS);
     const raw = {
         Database: {
             // An empty value means "unset" so `DATABASE_URL=` in .env falls
@@ -97,13 +100,14 @@ function loadConfig(): Config {
         Log: {
             Level: process.env.LOG_LEVEL ?? defaults.LOG_LEVEL,
         },
-        // The Dev filter is off unless MCID_URL and at least one role id are set.
+        // The Dev and alumni filters are off unless MCID_URL and their role ids are set.
         Mcid:
-            process.env.MCID_URL?.trim() && devRoleIds.length > 0
+            process.env.MCID_URL?.trim() && (devRoleIds.length > 0 || alumniRoleIds.length > 0)
                 ? {
                       Url: process.env.MCID_URL,
                       ApiKey: process.env.MCID_API_KEY ?? "",
                       DevRoleIds: devRoleIds,
+                      AlumniRoleIds: alumniRoleIds,
                       CacheTtlMs: process.env.MCID_ROSTER_TTL_MS ?? defaults.MCID_ROSTER_TTL_MS,
                   }
                 : undefined,

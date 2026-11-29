@@ -1,4 +1,4 @@
-import type { Period, Scope } from "@/shared/api/types";
+import type { AlumniMode, Period, Scope } from "@/shared/api/types";
 
 export const DEFAULT_PERIOD: Period = "month";
 export const DEFAULT_SCOPE: Scope = "global";
@@ -21,6 +21,14 @@ export const PERIOD_LABELS: Record<Period, string> = {
 export const SCOPE_LABELS: Record<Scope, string> = {
     global: "Global",
     dev: "Dev department",
+};
+
+export const DEFAULT_ALUMNI_MODE: AlumniMode = "include";
+
+export const ALUMNI_LABELS: Record<AlumniMode, string> = {
+    include: "All",
+    exclude: "Current members",
+    only: "Alumni only",
 };
 
 /**

@@ -10,6 +10,13 @@
 export const SCOPES = ["global", "dev"] as const;
 export type Scope = (typeof SCOPES)[number];
 
+/**
+ * Alumni filter: `include` is everyone, `exclude` current members only,
+ * `only` alumni only. Alumni hold the "Alumni" Discord role.
+ */
+export const ALUMNI_MODES = ["include", "exclude", "only"] as const;
+export type AlumniMode = (typeof ALUMNI_MODES)[number];
+
 export type Period = "month" | "all" | "custom";
 
 export const PERIODS: readonly Period[] = ["month", "all", "custom"] as const;
@@ -25,6 +32,8 @@ export interface LeaderboardEntry {
     issues: number;
     score: number;
     rank: number;
+    /** Set when the server knows the alumni list: true for alumni. */
+    alumni?: boolean;
 }
 
 /** 200 response of GET /leaderboard/:org — served from Mongo, never GitHub. */
@@ -78,6 +87,8 @@ export interface LeaderboardMeta {
     org: string;
     orgCreatedAt: string | null;
     scoreWeights: ScoreWeights;
+    /** Optional filters this server can answer (missing on older servers). */
+    filters?: { dev: boolean; alumni: boolean };
     snapshots: SnapshotSummary[];
 }
 
