@@ -100,6 +100,61 @@ export const useLeaderboard = (params: LeaderboardParams, enabled = true) =>
         },
     });
 
+/** The API's `limit` cap: the "Show all" view reads the board in pages this big. */
+const MAX_LIMIT = 100;
+/** Safety stop for "Show all" (10 000 rows): never loops on a misbehaving server. */
+const MAX_FULL_PAGES = 100;
+
+const fetchPage = (params: LeaderboardParams, offset: number): Promise<LeaderboardResult> =>
+    request<LeaderboardResult>(
+        `/leaderboard/${encodeURIComponent(params.org)}?${buildQuery({ ...params, limit: MAX_LIMIT, offset })}`,
+        { etag: true },
+    );
+
+/**
+ * Every page of the board joined into one result. The pages must come from the
+ * same snapshot: if a refresh lands between two requests, the read starts over
+ * so ranks never repeat or skip.
+ */
+const fetchFullBoard = async (params: LeaderboardParams): Promise<LeaderboardResult> => {
+    for (let attempt = 0; ; attempt += 1) {
+        const first = await fetchPage(params, 0);
+        if (!hasSnapshot(first)) return first;
+
+        const pageCount = Math.min(Math.ceil(first.total / MAX_LIMIT), MAX_FULL_PAGES);
+        const rest = await Promise.all(
+            Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) =>
+                fetchPage(params, (index + 1) * MAX_LIMIT),
+            ),
+        );
+
+        const consistent = rest.every(
+            (page) => hasSnapshot(page) && page.generatedAt === first.generatedAt,
+        );
+        if (!consistent && attempt < 2) continue;
+
+        const entries = [first, ...rest].flatMap((page) => (hasSnapshot(page) ? page.entries : []));
+        return { ...first, count: entries.length, entries };
+    }
+};
+
+/**
+ * The whole board at once, for the "Show all" view. Same cache rules and
+ * polling as `useLeaderboard`; `limit`/`offset` in `params` are ignored.
+ */
+export const useFullLeaderboard = (params: LeaderboardParams, enabled = true) =>
+    useQuery<LeaderboardResult>({
+        queryKey: [...leaderboardKey({ ...params, limit: 0, offset: 0 }), "all"],
+        enabled,
+        queryFn: () => fetchFullBoard(params),
+        retry: shouldRetry,
+        staleTime: 15_000,
+        refetchInterval: (query) => {
+            const data = query.state.data;
+            return data !== undefined && !hasSnapshot(data) ? 4_000 : false;
+        },
+    });
+
 /** Weights and snapshot freshness for the meta panel. */
 export const useLeaderboardMeta = (org: string) =>
     useQuery<LeaderboardMeta>({
