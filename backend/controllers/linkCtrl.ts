@@ -18,7 +18,9 @@ import { invalidateDevRoster } from "../services/roster/devRoster.js";
 const STATE_COOKIE = "lb_state";
 const SESSION_COOKIE = "lb_session";
 const STATE_TTL_MS = 10 * 60_000;
-const SESSION_TTL_MS = 60 * 60_000;
+// Keep the browser session aligned with MCID's 30-day SSO session; /link/me
+// below slides it forward on every visit so active members stay signed in.
+const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
 
 const requireLink = (): LinkConfig => {
     if (config.Link === undefined) {
@@ -52,6 +54,14 @@ const backTo = (link: LinkConfig, returnTo: string, extra: Record<string, string
 
 const readSession = (req: Request, link: LinkConfig): Member | null =>
     unseal<Member>(readCookie(req.headers.cookie, SESSION_COOKIE), link.SessionSecret);
+
+const setSessionCookie = (res: Response, link: LinkConfig, member: Member): void => {
+    res.cookie(
+        SESSION_COOKIE,
+        seal({ ...member }, SESSION_TTL_MS, link.SessionSecret),
+        cookieOptions(link, SESSION_TTL_MS),
+    );
+};
 
 export const login: RequestHandler = (req, res) => {
     const link = requireLink();
@@ -91,11 +101,7 @@ export const callback: RequestHandler = async (req, res) => {
 
     try {
         const member = await exchangeCode(link, code);
-        res.cookie(
-            SESSION_COOKIE,
-            seal({ ...member }, SESSION_TTL_MS, link.SessionSecret),
-            cookieOptions(link, SESSION_TTL_MS),
-        );
+        setSessionCookie(res, link, member);
         res.redirect(302, backTo(link, returnTo, { link: "1" }));
     } catch {
         fail("sign_in_failed");
@@ -120,6 +126,9 @@ export const me: RequestHandler = async (req, res) => {
         res.json({ enabled: true, member: null, github: null });
         return;
     }
+
+    // Refresh the signed cookie so visiting the Dev tab extends the session.
+    setSessionCookie(res, link, member);
 
     const github = await findLinkedGithub(link, member.id);
     res.json({ enabled: true, member: { name: member.name }, github });
