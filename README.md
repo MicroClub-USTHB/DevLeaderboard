@@ -68,6 +68,9 @@ The repo contains both halves of the product:
 - **Desktop table and mobile cards** with rank, commits, pull requests, reviews, issues and the
   weighted score. The table is paginated (20 per page, server-side `offset`), and uses
   Premier-League-style zones: the top four rows are green, the bottom three are red.
+- **Rank movement:** fixed periods show ▲/▼ for the change since the stored baseline (`rankChange`:
+  positive up, negative down, `0` unchanged, `null` new). The baseline starts on the first snapshot
+  and rotates about every 24 hours; custom ranges and the Dev view omit it.
 - **Automatic first snapshot.** If a period has never been collected, the page gets a `202`, starts
   the refresh itself, and polls until the snapshot lands.
 - **Caching with an explicit escape hatch.** The server serves `month` snapshots for 15 minutes and
@@ -235,7 +238,7 @@ All responses are JSON; errors use `{ "error": "..." }`.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/leaderboard/:org` | Snapshot from Mongo (never hits GitHub). `?period=month\|all\|custom&limit=1..100&offset=0..&q=login`, plus `from`/`to` for `custom`. `q` is a case-insensitive username substring filter. Supports ETag/304 |
+| `GET` | `/leaderboard/:org` | Snapshot from Mongo (never hits GitHub). `?period=month\|all\|custom&limit=1..100&offset=0..&q=login`, plus `from`/`to` for `custom`. `q` is a case-insensitive username substring filter. Entries may carry `rankChange`. Supports ETag/304 |
 | `GET` | `/leaderboard/:org/meta` | Score weights, organization creation date, snapshot freshness |
 | `POST` | `/leaderboard/:org/refresh` | Trigger a refresh (spends GitHub quota). `?period=…`, `from`/`to` for custom, `force=1` to bypass the cache |
 | `GET` | `/health` | `{ "status": "ok" }` |
