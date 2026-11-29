@@ -26,6 +26,8 @@ let lastFailureAt = 0;
 let inFlight: Promise<DevRoster> | null = null;
 /** Incremented on every invalidation; fetches from an older epoch are discarded. */
 let generation = 0;
+/** Epoch the cached list was fetched in, so a pre-link list is never served as current. */
+let cachedGeneration = 0;
 
 const fetchRoster = async (mcid: McidConfig): Promise<DevRoster> => {
     const { Url, ApiKey, DevRoleIds } = mcid;
@@ -87,6 +89,7 @@ export const getDevRoster = async (mcid: McidConfig): Promise<DevRoster> => {
                     // predates the link, so never cache it as the current one.
                     if (generation === fetchGeneration) {
                         cached = roster;
+                        cachedGeneration = generation;
                         lastFailureAt = 0;
                     }
                     return roster;
@@ -103,19 +106,21 @@ export const getDevRoster = async (mcid: McidConfig): Promise<DevRoster> => {
         try {
             roster = await task;
         } catch (error) {
-            lastFailureAt = Date.now();
             logger.error("could not refresh the dev roster from MCID", { err: error });
 
             if (generation !== startedGeneration && attempt < MAX_ATTEMPTS - 1) {
-                // Do not revive the pre-link list through the stale fallback.
+                // This failure predates the link, so its cooldown must not stop
+                // the fresh attempt below from asking MCID again.
                 continue;
             }
 
-            if (cached !== null) {
+            lastFailureAt = Date.now();
+            if (cached !== null && cachedGeneration === generation) {
                 // Keep the stale list, and wait a little before asking again.
                 cached = { ...cached, fetchedAt: Date.now() - ttl + RETRY_AFTER_FAILURE_MS };
                 return cached;
             }
+            // A failed refresh after a link must not revive the pre-link list.
             throw new HttpError(503, "The Dev department list is unavailable right now.");
         }
 
