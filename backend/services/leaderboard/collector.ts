@@ -181,15 +181,10 @@ export interface CollectorClient {
     getScopes?: () => Promise<string[] | undefined>;
 }
 
-/** Which API produced the member list — surfaced only in logs. */
-export type MemberSource = "membersWithRole" | "fallback";
-
 interface OrgWithMembers {
     id: string;
-    login: string;
     createdAt: Date;
     members: UserNode[];
-    memberSource: MemberSource;
     /** Every repository the token can see, forks included. */
     repos: RepoRest[];
 }
@@ -454,10 +449,8 @@ const fetchOrgWithMembers = async (
 
         return {
             id: org.id,
-            login: org.login,
             createdAt: toOrgDate(org.createdAt, orgLogin),
             members: [...publicMembers, ...repoContributors],
-            memberSource: "fallback",
             repos,
         };
     }
@@ -477,10 +470,8 @@ const fetchOrgWithMembers = async (
 
     return {
         id: org.id,
-        login: org.login,
         createdAt: toOrgDate(org.createdAt, orgLogin),
         members: [...members, ...repoContributors],
-        memberSource: "membersWithRole",
         repos,
     };
 };
@@ -573,7 +564,6 @@ const commitIdentity = (commit: CommitRest): string => {
 /** Records base-branch commits so rewritten PR commits can be recognised. */
 const recordBaseCommit = (context: ScanContext, commit: CommitRest): void => {
     const identity = commitIdentity(commit);
-    context.baseCommitKeys.add(identity);
     context.baseCommitIdentityBySha.set(commit.sha, identity);
     // GitHub appends "(#N)" to the squash commit's title; a body may follow.
     const title = (commit.commit?.message ?? "").split("\n", 1)[0] ?? "";
@@ -619,8 +609,6 @@ interface ScanContext {
     externalFull: Map<string, ActivityCounts>;
     /** Every commit credited by the direct scan, across all repos and modes. */
     countedCommits: Set<string>;
-    /** Identities of commits credited from branch scans, for rebase detection. */
-    baseCommitKeys: Set<string>;
     /** Identity of each base-branch commit by SHA, used to identify a rebase merge. */
     baseCommitIdentityBySha: Map<string, string>;
     /** Squash commits on base branches, keyed by SHA with their PR number. */
@@ -1086,7 +1074,6 @@ const scanRepos = async (
         privateFull: new Map(),
         externalFull: new Map(),
         countedCommits: new Set(),
-        baseCommitKeys: new Set(),
         baseCommitIdentityBySha: new Map(),
         squashMergeNumbers: new Map(),
         orgCommits: new Set(),
