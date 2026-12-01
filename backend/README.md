@@ -352,7 +352,9 @@ Key decisions:
 - **Resilient collection:** bot logins are dropped before querying, and a single unresolvable login
   is retried alone and skipped instead of failing the batch.
 - **Security:** helmet, per-IP refresh rate limiting, credential redaction in logs, query strings
-  never logged (they may carry secrets). No user accounts, no JWT, no cookies.
+  never logged (they may carry secrets). No user accounts and no JWT. The only cookies belong to
+  the optional MCID link flow: a signed single-use `lb_state` cookie and a signed 30-day sliding
+  `lb_session` cookie (see `controllers/linkCtrl.ts`).
 
 ### Logging
 

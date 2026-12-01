@@ -84,7 +84,7 @@ failure into the generic `"GitHub is unavailable right now"` 502.
 - **Multi-year collection:** windows are split into ≤364-day chunks and summed per contributor.
 - **Bounded concurrency:** repository scans 5 in parallel, contribution batches 4. All-time dropped
   from **140s → ~37s**; month/custom are ~8s.
-- **Caching:** `month` 60s, `all`/`custom` 24h, `force=1` bypasses it. Snapshots are keyed by
+- **Caching:** `month` 15 min, `all`/`custom` 24h, `force=1` bypasses it. Snapshots are keyed by
   `{org, period, rangeKey}`; the model stores `rangeKey` and `orgCreatedAt` and migrates old
   periods away.
 - **Auth removed:** routes/controller/middleware/user model, JWT config, and
@@ -106,8 +106,8 @@ failure into the generic `"GitHub is unavailable right now"` 502.
 
 **What changed**
 
-- **Default org:** `/` redirects to `/leaderboard/MicroClub-USTHB`. The header is a plain wordmark;
-  the org switcher/search field was removed in Phase 12.
+- **Default org:** `/` redirects to `/leaderboard/MicroClub-USTHB`. The header shows the club logo
+  and wordmark; the org switcher/search field was removed in Phase 12.
 - **Timeline selector:** **This month** / **All time** / **Custom range**. The custom option opens
   From/To date inputs with local validation (both dates, `from ≤ to`, `to ≤ today`, ≤366 days) and
   commits only on **Apply**, so typing never fires a request per keystroke.
@@ -209,8 +209,8 @@ green / bottom-three red zones, and paginate the board.
 - **Pagination.** `GET /leaderboard/:org` accepts `offset` (0–100 000); the frontend requests 20
   rows per page, keeps `page` in the URL, clamps out-of-range pages, and renders numbered pagination
   with ellipses.
-- **Header cleanup.** The trophy logo and the "Switch org" search form are gone; only the
-  `DevLeaderboard` wordmark remains.
+- **Header cleanup.** The trophy icon and the "Switch org" search form are gone; the header
+  shows the club logo (`/favicon.png`) next to the "Micro Club Leaderboard" wordmark.
 - **Rank zones.** Ranks 1–4 get green row/card tints and badges; the bottom three ranks (when the
   board has more than seven entries) get red tints and badges. The page shows a small legend.
 
@@ -277,9 +277,11 @@ allowlist entry the board stays strictly organization-scoped.
 
 ## Stack decisions
 
-- Dark-only theme, deep-blue accent on zinc surfaces, all colors as `@theme` roles
-  (`canvas`, `surface`, `overlay`, `line`, `ink*`, `accent-*`).
-- Self-hosted Inter Variable via `@fontsource-variable/inter` — no runtime font CDN.
+- Light theme shared with the Micro Club status page: lavender canvas, white cards, one blue
+  accent and a navy hero, all colors as `@theme` roles (`canvas`, `surface`, `overlay`, `line`,
+  `ink*`, `accent-*`, `navy`, `hero-*`).
+- Self-hosted DM Sans Variable (body) and Bricolage Grotesque Variable (display) via
+  `@fontsource-variable/*` — no runtime font CDN.
 - Hand-written DTOs (no generated client); one fetch wrapper for every request.
 - TanStack Query owns caching, retries and invalidation. There is no auth state: the app is
   public and the refresh endpoint is rate-limited instead.
