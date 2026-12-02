@@ -5,24 +5,12 @@ import {
     type LeaderboardSnapshotAttrs,
     type SnapshotInput,
 } from "../../models/leaderboardSnapshot.js";
+import { logger } from "../../lib/logger.js";
 import { aggregate } from "./aggregator.js";
 import { collectContributions, type CollectorClient } from "./collector.js";
+import { classify, type Target } from "./freshness.js";
 import { rangeKeyFor, type CustomRange, type Period } from "./periods.js";
 import type { CollectResult, SyncResult } from "./types.js";
-
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
-
-/**
- * How long a cached snapshot is served before a non-forced refresh recomputes
- * it. The monthly view is cheap and changes often; all-time and custom ranges
- * cost many GitHub calls, so they are cached for a day.
- */
-const FRESHNESS_MS: Readonly<Record<Period, number>> = {
-    month: 15 * MINUTE_MS,
-    all: 24 * HOUR_MS,
-    custom: 24 * HOUR_MS,
-};
 
 type CollectFn = (
     orgLogin: string,
@@ -65,7 +53,7 @@ interface SyncOptions {
     save?: (snapshot: SnapshotInput) => Promise<void>;
     find?: FindFn;
     now?: Date;
-    /** Bypass the freshness window (the UI's explicit Refresh button). */
+    /** Bypass the freshness window for an explicit refresh caller. */
     force?: boolean;
     customRange?: CustomRange;
     /**
@@ -76,8 +64,14 @@ interface SyncOptions {
     rangeKey?: string;
 }
 
-// One refresh per org+period+range at a time; concurrent callers await the same run.
+// One run per target at a time. Forced runs live in their own map: a forced
+// caller must never be downgraded onto a non-forced run, but a non-forced caller
+// is happy to wait for an already running forced refresh.
 const inFlight = new Map<string, Promise<SyncResult>>();
+const forcedInFlight = new Map<string, Promise<SyncResult>>();
+
+const keyFor = (target: Target): string =>
+    `${target.orgLogin.toLowerCase()}:${target.period}:${target.rangeKey}`;
 
 const toResult = (snapshot: LeaderboardSnapshotAttrs, skipped: boolean): SyncResult => ({
     orgLogin: snapshot.orgLogin,
@@ -99,15 +93,26 @@ const runSync = async (
     const now = options.now ?? new Date();
     const rangeKey = options.rangeKey ?? rangeKeyFor(period, options.customRange);
     const find = options.find ?? findSnapshot;
+    const target: Target = { orgLogin: orgLogin.toLowerCase(), period, rangeKey };
+    const force = options.force === true;
 
-    // Serve a fresh cached snapshot without spending GitHub quota. The
-    // explicit Refresh button sets `force`, so a user can always demand new data.
-    if (!options.force) {
+    // A forced caller always collects. Everyone else serves a fresh or final
+    // snapshot from Mongo, or waits for a forced run that is already under way.
+    if (!force) {
         const existing = await find(orgLogin, period, rangeKey);
+        const freshness = classify(existing, target, now);
         if (
             existing !== null &&
-            now.getTime() - existing.generatedAt.getTime() < FRESHNESS_MS[period]
+            (freshness.state === "fresh" || freshness.state === "immutable")
         ) {
+            logger.debug("leaderboard cache hit", {
+                orgLogin: target.orgLogin,
+                period,
+                rangeKey,
+                reason: freshness.reason,
+                ageMs: freshness.ageMs,
+                windowLagMs: freshness.windowLagMs,
+            });
             return toResult(existing, true);
         }
     }
@@ -124,6 +129,10 @@ const runSync = async (
         extraReposFor(orgLogin),
     );
     const entries = aggregate(contributors, config.Score);
+    // `now` bounds the collected data. This timestamp is taken when collection
+    // finishes, just before the Mongo write, so freshness is measured from the
+    // end of the expensive part rather than its start.
+    const completedAt = new Date();
 
     const snapshot: SnapshotInput = {
         orgLogin: orgLogin.toLowerCase(),
@@ -132,7 +141,7 @@ const runSync = async (
         orgCreatedAt,
         windowFrom: window.from,
         windowTo: window.to,
-        generatedAt: now,
+        generatedAt: completedAt,
         contributors: entries.map((entry) => ({
             key: entry.key,
             login: entry.login,
@@ -149,6 +158,16 @@ const runSync = async (
 
     await save(snapshot);
 
+    logger.debug("leaderboard snapshot written", {
+        orgLogin: target.orgLogin,
+        period,
+        rangeKey,
+        force: options.force === true,
+        skipped: false,
+        durationMs: completedAt.getTime() - now.getTime(),
+        entryCount: entries.length,
+    });
+
     return toResult(snapshot, false);
 };
 
@@ -157,15 +176,28 @@ export const syncLeaderboard = async (
     period: Period,
     options: SyncOptions = {},
 ): Promise<SyncResult> => {
-    const key = `${orgLogin.toLowerCase()}:${period}:${options.rangeKey ?? rangeKeyFor(period, options.customRange)}`;
+    const key = keyFor({
+        orgLogin: orgLogin.toLowerCase(),
+        period,
+        rangeKey: options.rangeKey ?? rangeKeyFor(period, options.customRange),
+    });
 
-    const existing = inFlight.get(key);
+    // An explicit refresh gets its own run. Ordinary callers may join a forced
+    // run because its result is at least as fresh as they need.
+    const force = options.force === true;
+    const map = force ? forcedInFlight : inFlight;
+    if (!force) {
+        const forced = forcedInFlight.get(key);
+        if (forced !== undefined) return forced;
+    }
+
+    const existing = map.get(key);
     if (existing !== undefined) return existing;
 
     const task = runSync(orgLogin, period, options).finally(() => {
-        inFlight.delete(key);
+        map.delete(key);
     });
 
-    inFlight.set(key, task);
+    map.set(key, task);
     return task;
 };
