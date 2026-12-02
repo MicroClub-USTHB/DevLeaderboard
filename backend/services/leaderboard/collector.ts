@@ -133,6 +133,12 @@ interface RepoRest {
     private: boolean;
     default_branch: string;
     /**
+     * When the repository was created on GitHub. Commits dated before it were
+     * imported with the history (a copied upstream project such as CTFd) and
+     * are not activity in this repository.
+     */
+    created_at?: string;
+    /**
      * An explicitly allowed project outside the organization. GraphQL's
      * organization-scoped contribution graph never counts these, so their
      * activity is always read directly.
@@ -423,6 +429,13 @@ const toOrgDate = (value: string, orgLogin: string): Date => {
     return date;
 };
 
+/** Drops the repositories listed in `LEADERBOARD_EXCLUDED_REPOS` (case-insensitive). */
+const withoutExcluded = (repos: RepoRest[], excludedRepos: readonly string[]): RepoRest[] => {
+    if (excludedRepos.length === 0) return repos;
+    const excluded = new Set(excludedRepos.map((name) => name.toLowerCase()));
+    return repos.filter((repo) => !excluded.has(repo.full_name.toLowerCase()));
+};
+
 /**
  * Resolves the org and its members, degrading from the full member list to
  * public members when the token is not allowed to see membership.
@@ -432,6 +445,7 @@ const fetchOrgWithMembers = async (
     client: CollectorClient,
     extraRepos: readonly string[] = [],
     warnings: string[] = [],
+    excludedRepos: readonly string[] = [],
 ): Promise<OrgWithMembers> => {
     let memberResult: { org: OrgNode; members: UserNode[] };
 
@@ -449,7 +463,7 @@ const fetchOrgWithMembers = async (
             fetchOrgRepos(orgLogin, client, warnings),
         ]);
         const extras = await fetchExtraRepos(extraRepos, client, warnings);
-        const repos = mergeRepos(orgRepos, extras);
+        const repos = mergeRepos(withoutExcluded(orgRepos, excludedRepos), extras);
         const repoContributors = await fetchRepoContributors(repos, client);
 
         return {
@@ -465,7 +479,7 @@ const fetchOrgWithMembers = async (
     const { org, members } = memberResult;
     const orgRepos = await fetchOrgRepos(orgLogin, client, warnings);
     const extras = await fetchExtraRepos(extraRepos, client, warnings);
-    const repos = mergeRepos(orgRepos, extras);
+    const repos = mergeRepos(withoutExcluded(orgRepos, excludedRepos), extras);
 
     // The member list alone is not enough: someone can contribute to an
     // organization repository without being a member or an outside
@@ -689,15 +703,31 @@ const listBranches = async (repo: RepoRest, context: ScanContext): Promise<Branc
     }
 };
 
+/**
+ * Where a repository's commit scan starts: the board's window, but never before
+ * the repository existed on GitHub. A project pushed with someone else's history
+ * (a copy of CTFd, a template, a mirror that is not a GitHub fork) would
+ * otherwise credit every upstream author as an org contributor.
+ */
+export const commitScanStart = (repo: Pick<RepoRest, "created_at">, windowFrom: Date): Date => {
+    const createdAt = repo.created_at === undefined ? Number.NaN : Date.parse(repo.created_at);
+    if (Number.isNaN(createdAt)) return windowFrom;
+    return new Date(Math.max(windowFrom.getTime(), createdAt));
+};
+
 const forEachCommit = async (
     repo: RepoRest,
     branch: string,
     context: ScanContext,
     visit: (commit: CommitRest) => void,
 ): Promise<void> => {
+    const since = commitScanStart(repo, context.window.from);
+    // The whole window predates the repository: nothing in it can be its own work.
+    if (since.getTime() > context.window.to.getTime()) return;
+
     const query = new URLSearchParams({
         sha: branch,
-        since: context.window.from.toISOString(),
+        since: since.toISOString(),
         until: context.window.to.toISOString(),
         per_page: "100",
     });
@@ -851,13 +881,17 @@ const scanMergedPullCommits = async (
     const mergeSha = pull.merge_commit_sha;
     if (mergeSha === null) return;
 
+    // A PR that merges an upstream update (new CTFd release into the copy) brings
+    // commits authored before the repository existed; those are not ours either.
+    const start = commitScanStart(plan.repo, new Date(from)).getTime();
+
     const commits: CommitRest[] = [];
     try {
         for await (const commit of context.client.paginateRest<CommitRest>(
             `/repos/${plan.repo.full_name}/pulls/${pull.number}/commits?per_page=100`,
         )) {
             const authoredAt = commitAuthoredAt(commit);
-            if (authoredAt !== null && authoredAt >= from && authoredAt <= to) {
+            if (authoredAt !== null && authoredAt >= start && authoredAt <= to) {
                 commits.push(commit);
             }
         }
@@ -1257,12 +1291,13 @@ export const collectContributions = async (
     customRange?: CustomRange,
     client: CollectorClient = githubClient,
     extraRepos: readonly string[] = [],
+    excludedRepos: readonly string[] = [],
 ): Promise<CollectResult> => {
     const warnings: string[] = [];
 
     // 1. Organization + members. A missing org fails loudly here; a permission
     //    problem falls back to public members + repo contributors.
-    const org = await fetchOrgWithMembers(orgLogin, client, extraRepos, warnings);
+    const org = await fetchOrgWithMembers(orgLogin, client, extraRepos, warnings, excludedRepos);
     const window = resolveWindow(period, now, { orgCreatedAt: org.createdAt, customRange });
     const chunks = splitWindow(window);
 

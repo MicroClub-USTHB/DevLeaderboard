@@ -62,6 +62,12 @@ through GraphQL, marked external, and scanned in full: every branch, PR, review 
 directly because `contributionsCollection(organizationID:)` never includes it. Commit SHAs already
 seen in an organization repository are skipped, so a fork or mirror cannot double-count history.
 
+**Imported history.** Commits dated before a repository was created on GitHub are never counted:
+they came with the history of a copied project (a CTFd platform pushed as a new repository, a
+template, a mirror that is not a GitHub fork), and crediting them would rank every upstream author
+as a club contributor. A copy that keeps merging upstream releases also brings newer upstream
+commits, so list it in `LEADERBOARD_EXCLUDED_REPOS` to leave it out of the scan entirely.
+
 Configuration is validated with zod at startup: the process refuses to boot with a missing
 `GITHUB_TOKEN`, an invalid `LEADERBOARD_CRON` expression, half-configured database credentials, or
 an unknown `LOG_LEVEL`.
@@ -89,6 +95,7 @@ an unknown `LOG_LEVEL`.
 | `LEADERBOARD_CRON` | `0 */6 * * *` | 5-field cron expression (server timezone) |
 | `LEADERBOARD_ORGS` | `MicroClub-USTHB` | Comma-separated org logins to refresh automatically. Empty = scheduler off |
 | `LEADERBOARD_EXTRA_REPOS` | `MicroClub-USTHB=maito-guy/wildfire-dz` | Extra projects counted per org, as `org=owner/repo` (comma-separated). Empty = org-only |
+| `LEADERBOARD_EXCLUDED_REPOS` | *(empty)* | Organization repositories never scanned, as `owner/repo` (comma-separated). For copies of upstream projects kept in sync (a CTFd platform) |
 | `LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error` — one JSON object per line |
 | `DISCORD_WEBHOOK_URL` | — | Discord channel webhook for the daily report. Empty = report off. A secret |
 | `DISCORD_CRON` | `0 0 * * *` | When the report is posted, 5-field cron read in `DISCORD_TIMEZONE` |

@@ -99,6 +99,19 @@ const leaderboardConfigSchema = z.object({
                 "LEADERBOARD_EXTRA_REPOS entries must look like org=owner/repo",
             ),
     ),
+    /**
+     * Organization repositories left out of the scan entirely, as `owner/repo`:
+     * copies of upstream projects whose authors are not club contributors.
+     */
+    ExcludedRepos: z.array(
+        z
+            .string()
+            .trim()
+            .regex(
+                /^[^=\s/]+\/[^=\s/]+$/,
+                "LEADERBOARD_EXCLUDED_REPOS entries must look like owner/repo",
+            ),
+    ),
 });
 
 const logConfigSchema = z.object({
