@@ -4,7 +4,7 @@ import { findSnapshot, upsertSnapshot } from "../../models/leaderboardSnapshot.j
 import { aggregate, isBotLogin } from "./aggregator.js";
 import { collectMember } from "./collector.js";
 import type { Period } from "./periods.js";
-import type { RawContributor } from "./types.js";
+import type { LeaderboardEntry, RawContributor, SnapshotContributor } from "./types.js";
 
 /** Only the fixed periods are kept up to date this way; custom ranges are built on demand. */
 const PERIODS: readonly Period[] = ["month", "all"];
@@ -13,6 +13,28 @@ const APPROXIMATE_NOTE =
     "Members who linked their GitHub after the last full refresh are counted from their contribution graph only and may be a little lower until the next refresh.";
 
 const inFlight = new Map<string, Promise<void>>();
+
+export const withBaselineRankChanges = (
+    entries: readonly LeaderboardEntry[],
+    baselineRanks: Record<string, number> | undefined,
+): SnapshotContributor[] =>
+    entries.map((entry) => {
+        const previousRank = baselineRanks?.[entry.key];
+        return {
+            key: entry.key,
+            login: entry.login,
+            avatarUrl: entry.avatarUrl,
+            commits: entry.commits,
+            pullRequests: entry.pullRequests,
+            reviews: entry.reviews,
+            issues: entry.issues,
+            score: entry.score,
+            rank: entry.rank,
+            ...(baselineRanks !== undefined
+                ? { rankChange: previousRank === undefined ? null : previousRank - entry.rank }
+                : {}),
+        };
+    });
 
 const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
     for (const period of PERIODS) {
@@ -41,8 +63,6 @@ const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
         // aggregate() drops people with no activity; then there is nothing to add.
         if (entries.length === snapshot.contributors.length) continue;
 
-        const baselineRanks = snapshot.baseline?.ranks;
-
         await upsertSnapshot({
             orgLogin: snapshot.orgLogin,
             period: snapshot.period,
@@ -52,23 +72,7 @@ const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
             windowTo: snapshot.windowTo,
             // Unchanged on purpose: it still describes when the full scan ran.
             generatedAt: snapshot.generatedAt,
-            contributors: entries.map((entry) => {
-                const previousRank = baselineRanks?.[entry.key];
-                return {
-                    key: entry.key,
-                    login: entry.login,
-                    avatarUrl: entry.avatarUrl,
-                    commits: entry.commits,
-                    pullRequests: entry.pullRequests,
-                    reviews: entry.reviews,
-                    issues: entry.issues,
-                    score: entry.score,
-                    rank: entry.rank,
-                    ...(baselineRanks !== undefined
-                        ? { rankChange: previousRank === undefined ? null : previousRank - entry.rank }
-                        : {}),
-                };
-            }),
+            contributors: withBaselineRankChanges(entries, snapshot.baseline?.ranks),
             warnings: snapshot.warnings.includes(APPROXIMATE_NOTE)
                 ? snapshot.warnings
                 : [...snapshot.warnings, APPROXIMATE_NOTE],

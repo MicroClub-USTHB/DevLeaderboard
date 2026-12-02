@@ -164,7 +164,7 @@ const runSync = async (
             // movement against this newly stored baseline.
             baseline = {
                 capturedAt: completedAt,
-                ranks: existing === null ? currentRanks : ranksOf(existing.contributors),
+                ranks: ranksOf(existing!.contributors),
             };
             deltaRanks = baseline.ranks;
         } else {
