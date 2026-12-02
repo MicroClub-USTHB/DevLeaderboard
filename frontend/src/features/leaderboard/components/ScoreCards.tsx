@@ -5,6 +5,7 @@ import { formatNumber } from "@/shared/lib/format";
 import { rankZone, type RankZone } from "../rankZone";
 import { ContributorLink } from "./ContributorLink";
 import { RankBadge } from "./RankBadge";
+import { RankMovement } from "./RankMovement";
 
 interface ScoreCardsProps {
     entries: LeaderboardEntry[];
@@ -40,7 +41,10 @@ export const ScoreCards = ({ entries, total, viewerLogin }: ScoreCardsProps): Re
                     )}
                 >
                     <div className="flex items-center gap-3">
-                        <RankBadge rank={entry.rank} zone={zone} isYou={isYou} />
+                        <div className="flex items-center gap-1.5">
+                            <RankBadge rank={entry.rank} zone={zone} isYou={isYou} />
+                            <RankMovement change={entry.rankChange} />
+                        </div>
                         <ContributorLink
                             login={entry.login}
                             avatarUrl={entry.avatarUrl}

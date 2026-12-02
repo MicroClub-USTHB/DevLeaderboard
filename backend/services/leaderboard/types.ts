@@ -34,6 +34,16 @@ export interface CollectResult {
     orgCreatedAt: Date;
 }
 
+/**
+ * Rank history stored with a snapshot, used to show movement over roughly a day.
+ * Keys are the immutable contributor ids the aggregator merges by, so a login
+ * change does not turn someone into a "new" contributor.
+ */
+export interface LeaderboardBaseline {
+    capturedAt: Date;
+    ranks: Record<string, number>;
+}
+
 export interface SnapshotContributor {
     key: string;
     login: string;
@@ -44,6 +54,8 @@ export interface SnapshotContributor {
     issues: number;
     score: number;
     rank: number;
+    /** Positive = moved up, negative = moved down, null = new, absent = no baseline. */
+    rankChange?: number | null;
 }
 
 export interface SyncResult {

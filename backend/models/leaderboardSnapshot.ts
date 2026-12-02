@@ -1,6 +1,9 @@
 import mongoose from "mongoose";
 import { PERIODS, type Period } from "../services/leaderboard/periods.js";
-import type { SnapshotContributor } from "../services/leaderboard/types.js";
+import type {
+    LeaderboardBaseline,
+    SnapshotContributor,
+} from "../services/leaderboard/types.js";
 
 export interface LeaderboardSnapshotAttrs {
     /** Lowercased: GitHub org logins are case-insensitive and the API looks up by index. */
@@ -17,6 +20,8 @@ export interface LeaderboardSnapshotAttrs {
     windowTo: Date;
     generatedAt: Date;
     contributors: SnapshotContributor[];
+    /** Optional: old documents have none and must keep loading. */
+    baseline?: LeaderboardBaseline;
     warnings: string[];
     createdAt?: Date;
     updatedAt?: Date;
@@ -35,6 +40,16 @@ const snapshotContributorSchema = new mongoose.Schema<SnapshotContributor>(
         issues: { type: Number, required: true },
         score: { type: Number, required: true },
         rank: { type: Number, required: true },
+        rankChange: { type: Number, default: undefined },
+    },
+    { _id: false },
+);
+
+const baselineSchema = new mongoose.Schema<LeaderboardBaseline>(
+    {
+        capturedAt: { type: Date, required: true },
+        // Open-ended map of contributor id → rank; Mixed keeps dynamic keys.
+        ranks: { type: mongoose.Schema.Types.Mixed, required: true },
     },
     { _id: false },
 );
@@ -49,6 +64,7 @@ const leaderboardSnapshotSchema = new mongoose.Schema<LeaderboardSnapshotAttrs>(
         windowTo: { type: Date, required: true },
         generatedAt: { type: Date, required: true },
         contributors: { type: [snapshotContributorSchema], default: [] },
+        baseline: { type: baselineSchema, default: undefined },
         warnings: { type: [String], default: [] },
     },
     { timestamps: true },
@@ -79,6 +95,9 @@ export const upsertSnapshot = async (input: SnapshotInput): Promise<void> => {
                 windowTo: input.windowTo,
                 generatedAt: input.generatedAt,
                 contributors: input.contributors,
+                // Writes that do not carry a baseline (e.g. memberSync) leave the
+                // stored one alone instead of clearing it.
+                ...(input.baseline !== undefined ? { baseline: input.baseline } : {}),
                 warnings: input.warnings,
             },
         },

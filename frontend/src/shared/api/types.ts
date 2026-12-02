@@ -25,6 +25,8 @@ export interface LeaderboardEntry {
     issues: number;
     score: number;
     rank: number;
+    /** Movement vs the ~24 h baseline; null = new. Absent for custom/Dev views. */
+    rankChange?: number | null;
 }
 
 /** 200 response of GET /leaderboard/:org — served from Mongo, never GitHub. */
