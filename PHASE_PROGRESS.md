@@ -209,8 +209,7 @@ green / bottom-three red zones, and paginate the board.
 - **Pagination.** `GET /leaderboard/:org` accepts `offset` (0–100 000); the frontend requests 20
   rows per page, keeps `page` in the URL, clamps out-of-range pages, and renders numbered pagination
   with ellipses.
-- **Header cleanup.** The trophy icon and the "Switch org" search form are gone; the header
-  shows the club logo (`/favicon.png`) next to the "Micro Club Leaderboard" wordmark.
+- **Header cleanup.** The trophy logo and the "Switch org" search form are gone; the header
 - **Rank zones.** Ranks 1–4 get green row/card tints and badges; the bottom three ranks (when the
   board has more than seven entries) get red tints and badges. The page shows a small legend.
 
