@@ -4,7 +4,7 @@ import { DEFAULT_ORG } from "@/shared/lib/org";
 
 export const NotFoundPage = (): ReactNode => (
     <section className="flex flex-col items-center gap-4 pt-24 text-center">
-        <p className="text-5xl font-semibold tracking-tight text-accent-500">404</p>
+        <p className="text-5xl font-semibold tracking-tight text-accent-500 dark:text-accent-400">404</p>
         <h1 className="text-xl font-medium">Page not found</h1>
         <p className="text-sm text-ink-muted">That route doesn't exist.</p>
         <Link

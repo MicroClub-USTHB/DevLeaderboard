@@ -14,9 +14,9 @@ export const RankBadge = ({ rank, zone, isYou = false }: RankBadgeProps): ReactN
     const tone = isYou
         ? "bg-warning/15 text-warning ring-warning/40"
         : zone === "top"
-          ? "bg-[#e1f4eb] text-success ring-success/30"
+          ? "bg-success-soft text-success ring-success/30"
           : zone === "bottom"
-            ? "bg-[#fbe7ed] text-danger ring-danger/30"
+            ? "bg-danger-soft text-danger ring-danger/30"
             : "bg-overlay text-ink-muted ring-transparent";
 
     return (

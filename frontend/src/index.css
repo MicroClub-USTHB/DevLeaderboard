@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Dark mode is class-based: the .dark class on <html> is set by index.html and shared/lib/theme.ts. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * Design tokens, shared with the Micro Club status page (mc-status):
  * a lavender paper background, white cards, one blue accent and a navy hero.
@@ -28,6 +31,7 @@
     --color-surface: #ffffff; /* cards */
     --color-overlay: #e6ecfc; /* hover, inputs, group strips */
     --color-line: #d7dff0; /* 1px borders */
+    --color-line-strong: #bbc5df; /* dividers that must stand out */
 
     --color-ink: #1a2140; /* primary text */
     --color-ink-muted: #505b77; /* secondary text */
@@ -36,6 +40,8 @@
     --color-success: #0c644e;
     --color-danger: #a82e4a;
     --color-warning: #805310;
+    --color-success-soft: #e1f4eb; /* top-zone rank badge */
+    --color-danger-soft: #fbe7ed; /* bottom-zone rank badge */
 
     /* The navy hero card and its inner panel */
     --color-navy: #191f41;
@@ -44,9 +50,40 @@
     --color-hero-muted: #d1d9fa;
 }
 
+/*
+ * Dark theme: the same roles, re-pointed. Everything outside the navy hero
+ * reads these tokens, so this block is the whole dark palette. The hero is
+ * already dark and keeps its colours.
+ */
+.dark {
+    --color-canvas: #0e1122;
+    --color-surface: #161a30;
+    --color-overlay: #20264a;
+    --color-line: #2c3458;
+    --color-line-strong: #47507a;
+
+    --color-ink: #e7eaf7;
+    --color-ink-muted: #b3bad6;
+    --color-ink-faint: #949dc0;
+
+    --color-success: #4fd1a5;
+    --color-danger: #f28ba3;
+    --color-warning: #f0b860;
+    --color-success-soft: #123a2f;
+    --color-danger-soft: #42192a;
+
+    /* Accent shades used as text or soft fills flip to stay readable on dark. */
+    --color-accent-200: #2d3a6e;
+    --color-accent-700: #c2cef5;
+}
+
 @layer base {
     html {
         color-scheme: light;
+    }
+
+    html.dark {
+        color-scheme: dark;
     }
 
     body {
@@ -66,5 +103,37 @@
     ::selection {
         background-color: var(--color-accent-200);
         color: var(--color-ink);
+    }
+}
+
+/*
+ * Theme switch animation (see shared/lib/theme.ts). With the View Transitions
+ * API the new theme is revealed by a clip-path animated from JS, so the default
+ * cross-fade is turned off; otherwise .theme-fading cross-fades colours.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+html.theme-fading,
+html.theme-fading *,
+html.theme-fading *::before,
+html.theme-fading *::after {
+    transition:
+        background-color 300ms ease,
+        border-color 300ms ease,
+        color 300ms ease,
+        fill 300ms ease,
+        stroke 300ms ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html.theme-fading,
+    html.theme-fading *,
+    html.theme-fading *::before,
+    html.theme-fading *::after {
+        transition: none !important;
     }
 }
