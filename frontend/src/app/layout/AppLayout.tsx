@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link, Outlet } from "react-router-dom";
 import { Trophy } from "lucide-react";
 import { DEFAULT_ORG } from "@/shared/lib/org";
+import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 
 /**
  * Shared page chrome, in the Micro Club status-page style: the club mark and a
@@ -31,16 +32,19 @@ export const AppLayout = (): ReactNode => (
                     />
                     <span>
                         Micro Club{" "}
-                        <span className="ml-1.5 border-l border-[#bbc5df] pl-2.5 font-sans text-[0.85rem] font-semibold tracking-normal text-ink-muted">
+                        <span className="ml-1.5 border-l border-line-strong pl-2.5 font-sans text-[0.85rem] font-semibold tracking-normal text-ink-muted">
                             Leaderboard
                         </span>
                     </span>
                 </Link>
 
-                <span className="ml-auto hidden items-center gap-2 whitespace-nowrap text-[0.8125rem] font-semibold text-ink-muted sm:flex">
-                    <Trophy size={16} className="text-accent-600" aria-hidden />
-                    Ranked by GitHub activity
-                </span>
+                <div className="ml-auto flex items-center gap-4">
+                    <span className="hidden items-center gap-2 whitespace-nowrap text-[0.8125rem] font-semibold text-ink-muted sm:flex">
+                        <Trophy size={16} className="text-accent-600 dark:text-accent-400" aria-hidden />
+                        Ranked by GitHub activity
+                    </span>
+                    <ThemeToggle />
+                </div>
             </div>
         </header>
 

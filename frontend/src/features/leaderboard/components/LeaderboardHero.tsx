@@ -47,7 +47,7 @@ export const LeaderboardHero = ({
     return (
         <section
             aria-label="Summary"
-            className={`grid items-center gap-[clamp(1.5rem,5vw,5rem)] rounded-3xl bg-navy p-[clamp(1.5rem,3.85vw,3.35rem)] text-white md:min-h-[18rem] ${
+            className={`grid items-center gap-[clamp(1.5rem,5vw,5rem)] rounded-3xl bg-navy p-[clamp(1.5rem,3.85vw,3.35rem)] text-white dark:ring-1 dark:ring-hero-line/60 md:min-h-[18rem] ${
                 podium.length > 0 ? "md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.85fr)]" : ""
             }`}
         >

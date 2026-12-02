@@ -23,7 +23,7 @@ interface TimelineSelectorProps {
 const inputClass =
     "h-8 rounded-md border border-line bg-canvas px-2 text-sm text-ink " +
     "focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/25 " +
-    "[color-scheme:dark] disabled:cursor-not-allowed disabled:opacity-60";
+    "disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
  * Time-window control: two fixed periods plus a user-selected range.

@@ -53,7 +53,7 @@ The repo contains both halves of the product:
 | Folder | What it is |
 |---|---|
 | [`backend/`](backend/) | Express 5 + TypeScript API, MongoDB cache, GitHub collector, cron refreshes |
-| [`frontend/`](frontend/) | React 19 + Tailwind v4 single-page app (dark-only) |
+| [`frontend/`](frontend/) | React 19 + Tailwind v4 single-page app (light and dark themes) |
 
 ## What the app does
 
@@ -76,6 +76,11 @@ The repo contains both halves of the product:
 - **Resilient by design:** a stale snapshot stays on screen when GitHub or the API is
   down, with a retry hint and the server's `Retry-After`.
 - **Meta panel:** scoring weights and snapshot freshness.
+- **Light and dark mode.** The app opens in the browser/OS theme and follows it live until you
+  choose. The sun/moon toggle in the header switches themes with a circular reveal (a fade where the
+  View Transitions API is missing, instant with reduced motion) and remembers the choice in
+  `localStorage`. A small script in `index.html` applies the theme before React renders, so there is
+  no flash. Dark colours are CSS variables in one `.dark` block in `frontend/src/index.css`.
 
 ## Link your GitHub (Dev tab)
 
