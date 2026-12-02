@@ -53,12 +53,12 @@ The repo contains both halves of the product:
 | Folder | What it is |
 |---|---|
 | [`backend/`](backend/) | Express 5 + TypeScript API, MongoDB cache, GitHub collector, cron refreshes |
-| [`frontend/`](frontend/) | React 19 + Tailwind v4 single-page app (dark-only) |
+| [`frontend/`](frontend/) | React 19 + Tailwind v4 single-page app (light theme) |
 
 ## What the app does
 
 - **Opens on the club leaderboard.** `/` redirects to `/leaderboard/MicroClub-USTHB`. The header
-  is a plain wordmark; there is no org switcher. The leaderboard toolbar has a username search.
+  shows the club logo and wordmark; there is no org switcher. The leaderboard toolbar has a username search.
 - **Three timeline options** — **This month** (1st of the month, 00:00 UTC → now), **All time**
   (organization creation → now), and a **custom range** picked with From/To date inputs. The
   selection lives in the URL (`?period=month|all|custom&from=YYYY-MM-DD&to=YYYY-MM-DD&page=N&q=login`)
