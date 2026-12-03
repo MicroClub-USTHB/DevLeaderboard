@@ -16,7 +16,7 @@ import {
     type Period,
 } from "../services/leaderboard/periods.js";
 import { requestRefresh } from "../services/leaderboard/backgroundRefresh.js";
-import { buildDevBoard } from "../services/leaderboard/devBoard.js";
+import { buildDevBoard, withDevRankChanges } from "../services/leaderboard/devBoard.js";
 import { getDevRoster } from "../services/roster/devRoster.js";
 import { syncLeaderboard } from "../services/leaderboard/sync.js";
 import type { SyncResult } from "../services/leaderboard/types.js";
@@ -186,11 +186,12 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
         const roster = await getDevRoster(config.Mcid);
         audience = roster.fingerprint;
         // Every Dev member is listed, including those with no activity in the window.
-        // Their ranks come from the roster, so the stored global movement does not apply.
-        contributors = buildDevBoard(contributors, roster.logins).map((entry) => ({
-            ...entry,
-            rankChange: undefined,
-        }));
+        // Dev ranks and their movement are derived from the roster at read time,
+        // before `q` and pagination so filtering never changes anyone's badge.
+        contributors = withDevRankChanges(
+            buildDevBoard(contributors, roster.logins),
+            snapshot.baseline?.ranks,
+        );
     }
 
     // Kept so the UI can still show the real board size while displaying matches.
