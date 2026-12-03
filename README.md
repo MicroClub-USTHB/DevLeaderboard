@@ -70,7 +70,8 @@ The repo contains both halves of the product:
   Premier-League-style zones: the top four rows are green, the bottom three are red.
 - **Rank movement:** fixed periods show ▲/▼ for the change since the stored baseline (`rankChange`:
   positive up, negative down, `0` unchanged, `null` new). The baseline starts on the first snapshot
-  and rotates about every 24 hours; custom ranges and the Dev view omit it.
+  and rotates about every 24 hours. The Dev view also shows movement, ranked only among Dev members;
+  custom ranges still omit it.
 - **Automatic first snapshot.** If a period has never been collected, the page gets a `202`, starts
   the refresh itself, and polls until the snapshot lands.
 - **Caching with an explicit escape hatch.** The server serves `month` snapshots for 15 minutes and

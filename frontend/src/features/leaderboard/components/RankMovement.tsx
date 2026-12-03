@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 
 interface RankMovementProps {
-    /** The server omits it for custom ranges, the Dev view and the first snapshot. */
+    /** The server omits it for custom ranges and until a baseline exists. */
     change?: number | null;
 }
 
