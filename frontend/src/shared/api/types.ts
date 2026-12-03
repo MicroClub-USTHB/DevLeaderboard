@@ -25,7 +25,7 @@ export interface LeaderboardEntry {
     issues: number;
     score: number;
     rank: number;
-    /** Movement vs the ~24 h baseline; null = new. Absent for custom/Dev views. */
+    /** Movement vs the ~24 h baseline (among Dev members on the Dev view); null = new. Absent for custom ranges and until a baseline exists. */
     rankChange?: number | null;
 }
 

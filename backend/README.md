@@ -152,8 +152,9 @@ that is already in progress.
 Fixed periods also store a `baseline` of contributor ranks; it starts on the first snapshot and is
 rotated to the previous snapshot's ranks about every 24 hours. Stored entries carry `rankChange`, the
 change since `baseline.capturedAt` (positive up, negative down, `0` unchanged, `null` new, omitted
-without a baseline); `custom` and `scope=dev` omit it because their ranks are not part of the global
-ranking.
+without a baseline). On `scope=dev` movement is computed at read time against the baseline ranks of
+the current Dev members (re-ranked 1..n among them); `custom` ranges omit it. The raw baseline is
+never sent to clients.
 
 ---
 
