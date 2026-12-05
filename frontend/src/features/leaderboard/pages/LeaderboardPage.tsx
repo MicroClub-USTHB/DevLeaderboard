@@ -66,12 +66,16 @@ export const LeaderboardPage = (): ReactNode => {
     const offset = (page - 1) * PAGE_SIZE;
     const rawQuery = searchParams.get("q") ?? "";
     const [queryInput, setQueryInput] = useState(rawQuery);
+    const [syncedQuery, setSyncedQuery] = useState(rawQuery);
 
     // The URL stays the source of truth so a search is shareable. Typing is
-    // debounced before it becomes a URL change (and a new API request).
-    useEffect(() => {
+    // debounced before it becomes a URL change (and a new API request). When
+    // the URL changes on its own (back button, a link), the box follows it;
+    // adjusting state during render avoids an extra effect-driven render.
+    if (rawQuery !== syncedQuery) {
+        setSyncedQuery(rawQuery);
         setQueryInput(rawQuery);
-    }, [rawQuery]);
+    }
 
     useEffect(() => {
         const next = queryInput.trim();
