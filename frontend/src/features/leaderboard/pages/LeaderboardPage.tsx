@@ -262,7 +262,8 @@ export const LeaderboardPage = (): ReactNode => {
     const totalPages =
         snapshot === null || showAll ? 1 : Math.max(1, Math.ceil(snapshot.total / PAGE_SIZE));
     const firstShown = snapshot === null || snapshot.entries.length === 0 ? 0 : offset + 1;
-    const lastShown = snapshot === null ? 0 : offset + displayEntries.length;
+    // The pinned "you" row is extra, not part of this page's range.
+    const lastShown = snapshot === null ? 0 : offset + snapshot.entries.length;
 
     // Keep a hand-edited page number inside the real range. This also covers a
     // refresh that shrinks the board below the current page.
