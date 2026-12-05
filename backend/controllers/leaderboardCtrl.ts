@@ -218,8 +218,10 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
 
     const entries = contributors.slice(offset, offset + limit);
     // Varies with the data, the audience, the projection, the range and the
-    // search, so a stale list is never cached.
-    const etag = `W/"${snapshot.generatedAt.getTime()}-${scope}-${audience}-${contributors.length}-${limit}-${offset}-${rangeKey}-${query}"`;
+    // search, so a stale list is never cached. `updatedAt` covers writes that
+    // keep `generatedAt` (a member merged in by memberSync shifts ranks).
+    const version = snapshot.updatedAt?.getTime() ?? snapshot.generatedAt.getTime();
+    const etag = `W/"${version}-${scope}-${audience}-${contributors.length}-${limit}-${offset}-${rangeKey}-${query}"`;
 
     res.set("ETag", etag);
     if (req.fresh) {
