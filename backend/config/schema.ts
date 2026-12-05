@@ -89,7 +89,8 @@ const leaderboardConfigSchema = z.object({
         .string()
         .min(1, "LEADERBOARD_CRON is required")
         .refine(validateCron, "LEADERBOARD_CRON must be a valid cron expression"),
-    // Empty disables the scheduler (manual refresh still works for any org).
+    // The orgs the API serves and the scheduler refreshes. Empty disables the
+    // scheduler and lets the API serve any org.
     Orgs: z.array(z.string().trim().min(1, "LEADERBOARD_ORGS entries must not be empty")),
     /**
      * Extra repositories to count on top of the organization's own repos.

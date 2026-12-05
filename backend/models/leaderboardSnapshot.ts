@@ -76,6 +76,18 @@ leaderboardSnapshotSchema.index(
     { unique: true },
 );
 
+// Custom ranges (site picks and the Discord report's days) are caches made on
+// demand, one document per range: drop them after a while so they never pile up.
+// A range asked for again is simply collected again.
+const CUSTOM_SNAPSHOT_TTL_S = 30 * 24 * 60 * 60;
+leaderboardSnapshotSchema.index(
+    { updatedAt: 1 },
+    {
+        expireAfterSeconds: CUSTOM_SNAPSHOT_TTL_S,
+        partialFilterExpression: { period: "custom" },
+    },
+);
+
 const LeaderboardSnapshot = mongoose.model<LeaderboardSnapshotAttrs>(
     "LeaderboardSnapshot",
     leaderboardSnapshotSchema,

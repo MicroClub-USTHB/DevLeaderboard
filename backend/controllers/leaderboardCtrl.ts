@@ -35,6 +35,20 @@ const orgParams = z.object({
         .regex(ORG_LOGIN_PATTERN, "org must be a valid GitHub organization login"),
 });
 
+/**
+ * Every read can start a GitHub collection, so only the configured orgs are
+ * served: otherwise anyone could spend the quota (and fill Mongo) on any org.
+ * An empty LEADERBOARD_ORGS keeps the old behavior and serves every org.
+ */
+const parseOrg = (params: unknown): string => {
+    const { org } = orgParams.parse(params);
+    const tracked = config.Leaderboard.Orgs;
+    if (tracked.length > 0 && !tracked.some((entry) => entry.toLowerCase() === org.toLowerCase())) {
+        throw new HttpError(404, "This organization is not tracked by this leaderboard");
+    }
+    return org;
+};
+
 const dateKey = z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date in YYYY-MM-DD format");
@@ -151,7 +165,7 @@ const toHttpError = (error: GitHubError, res: Response): HttpError => {
 };
 
 export const getLeaderboard = async (req: Request, res: Response): Promise<void> => {
-    const { org } = orgParams.parse(req.params);
+    const org = parseOrg(req.params);
     const { period, limit, offset, from, to, scope, q } = listQuery.parse(req.query);
     const { rangeKey, customRange } = parseRange(period, from, to);
     // Matching is case-insensitive; ranks and totals below are computed after
@@ -229,7 +243,7 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
 };
 
 export const getLeaderboardMeta = async (req: Request, res: Response): Promise<void> => {
-    const { org } = orgParams.parse(req.params);
+    const org = parseOrg(req.params);
 
     const snapshots = await findSnapshotSummaries(org);
     const orgCreatedAt = snapshots[0]?.orgCreatedAt ?? null;
@@ -243,7 +257,7 @@ export const getLeaderboardMeta = async (req: Request, res: Response): Promise<v
 };
 
 export const refreshLeaderboard = async (req: Request, res: Response): Promise<void> => {
-    const { org } = orgParams.parse(req.params);
+    const org = parseOrg(req.params);
     const { period, from, to, force } = refreshQuery.parse(req.query);
 
     const targets: readonly Period[] = period === undefined ? ["month", "all"] : [period];
