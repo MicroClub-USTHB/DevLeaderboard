@@ -46,6 +46,12 @@ const rateLimitConfigSchema = z.object({
     // Manual refreshes hit GitHub, so they get a tight budget per IP.
     RefreshWindowMs: z.coerce.number().int().positive(),
     RefreshMax: z.coerce.number().int().positive(),
+    /**
+     * Reverse proxies in front of Express (nginx, plus Caddy in production).
+     * Without it every request seems to come from the proxy and all visitors
+     * share one rate-limit bucket.
+     */
+    TrustProxyHops: z.coerce.number().int().min(0, "TRUST_PROXY_HOPS must be >= 0"),
 });
 
 const githubAppSchema = z.object({
