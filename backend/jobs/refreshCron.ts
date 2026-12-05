@@ -87,7 +87,7 @@ export const refreshOrgsNow = async (orgs: readonly string[]): Promise<void> => 
 
 /**
  * Starts the periodic refresh. An empty `LEADERBOARD_ORGS` disables the
- * scheduler entirely — manual refresh still works for any org.
+ * scheduler entirely; the API then serves (and refreshes on demand) any org.
  */
 export const startRefreshCron = (): void => {
     stopRefreshCron();
