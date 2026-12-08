@@ -205,9 +205,9 @@ Query params:
   the client can trigger a refresh or wait for the cron run.
 - **`400`** for an invalid `org`, `period`, `limit`, `offset`, `q`, or custom range (missing dates,
   `from > to`, future `to`, more than 366 days).
-- **`ETag` / `304`:** every `200` carries a weak ETag derived from `generatedAt`, scope, audience,
-  contributor count, `limit`, `offset`, `rangeKey` and `q`. Send it back as `If-None-Match` to get a
-  bodyless `304`.
+- **`ETag` / `304`:** every `200` carries a weak ETag derived from the snapshot's `updatedAt`
+  (falling back to `generatedAt`), scope, audience, contributor count, `limit`, `offset`,
+  `rangeKey` and `q`. Send it back as `If-None-Match` to get a bodyless `304`.
 
 ### `GET /leaderboard/:org/meta`
 
