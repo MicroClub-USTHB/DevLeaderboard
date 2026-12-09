@@ -34,11 +34,14 @@ export const LinkGithubPanel = (): ReactNode => {
     const location = useLocation();
     const [searchParams, setSearchParams] = useSearchParams();
     const [username, setUsername] = useState("");
-    const [error, setError] = useState<string | null>(null);
+    // The callback returns with ?link=1 (or ?link_error=…). The error is read once, on
+    // mount: the effect below drops the marker before the link status has loaded.
+    const [error, setError] = useState<string | null>(() => {
+        const code = searchParams.get("link_error");
+        return code === null ? null : (ERROR_MESSAGES[code] ?? null);
+    });
 
-    // The callback returns with ?link=1 (or ?link_error=…): show the result, then
-    // drop the marker so a refresh does not repeat it.
-    const callbackError = searchParams.get("link_error");
+    // Drop the marker so a refresh does not repeat it.
     useEffect(() => {
         if (!searchParams.has("link") && !searchParams.has("link_error")) return;
         const params = new URLSearchParams(searchParams);
@@ -75,9 +78,6 @@ export const LinkGithubPanel = (): ReactNode => {
             },
         });
     };
-
-    const shownError =
-        error ?? (callbackError !== null ? (ERROR_MESSAGES[callbackError] ?? null) : null);
 
     return (
         <section
@@ -162,9 +162,9 @@ export const LinkGithubPanel = (): ReactNode => {
                     </div>
                 </form>
             )}
-            {shownError !== null && (
+            {error !== null && (
                 <p role="alert" className="mt-3 text-sm text-danger">
-                    {shownError}
+                    {error}
                 </p>
             )}
         </section>
