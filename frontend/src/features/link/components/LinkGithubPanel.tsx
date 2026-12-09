@@ -38,7 +38,8 @@ export const LinkGithubPanel = (): ReactNode => {
     // mount: the effect below drops the marker before the link status has loaded.
     const [error, setError] = useState<string | null>(() => {
         const code = searchParams.get("link_error");
-        return code === null ? null : (ERROR_MESSAGES[code] ?? null);
+        // Own keys only: "__proto__" or "constructor" would return an object, not a message.
+        return code !== null && Object.hasOwn(ERROR_MESSAGES, code) ? ERROR_MESSAGES[code] : null;
     });
 
     // Drop the marker so a refresh does not repeat it.
