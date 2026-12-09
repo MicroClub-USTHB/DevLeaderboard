@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { config } from "../config/config.js";
 import { HttpError } from "../middleware/errorHandler.js";
+import { toHeaderValue } from "../lib/headerValue.js";
 import {
     findSnapshot,
     findSnapshotSummaries,
@@ -223,7 +224,7 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
     const version = snapshot.updatedAt?.getTime() ?? snapshot.generatedAt.getTime();
     const etag = `W/"${version}-${scope}-${audience}-${contributors.length}-${limit}-${offset}-${rangeKey}-${query}"`;
 
-    res.set("ETag", etag);
+    res.set("ETag", toHeaderValue(etag));
     if (req.fresh) {
         res.status(304).end();
         return;
