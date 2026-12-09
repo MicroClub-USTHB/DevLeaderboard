@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { config } from "../config/config.js";
 import { HttpError } from "../middleware/errorHandler.js";
+import { createCallerBudget } from "../lib/callerBudget.js";
 import { toHeaderValue } from "../lib/headerValue.js";
 import {
     findSnapshot,
@@ -26,6 +27,15 @@ import type { SyncResult } from "../services/leaderboard/types.js";
 const ORG_LOGIN_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Opening a custom range nobody collected yet starts a full GitHub collection,
+ * and reads are public. Each IP can only start a few of those per window.
+ */
+const newCustomRanges = createCallerBudget(
+    config.RateLimit.CustomRangeMax,
+    config.RateLimit.CustomRangeWindowMs,
+);
 
 const orgParams = z.object({
     org: z
@@ -176,9 +186,27 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
     const snapshot = await findSnapshot(org, period, rangeKey);
 
     // Readers always get what is stored; refreshing happens in the background.
-    requestRefresh(org, period, customRange);
+    // Only a custom range with nothing stored is charged to the caller: stored
+    // ranges are served as before, and polling a run under way costs nothing.
+    let retryAfterMs = 0;
+    const chargeCaller = (): boolean => {
+        const decision = newCustomRanges.tryConsume(req.ip ?? "unknown");
+        if (!decision.allowed) retryAfterMs = decision.retryAfterMs;
+        return decision.allowed;
+    };
+    const refresh = requestRefresh(
+        org,
+        period,
+        customRange,
+        period === "custom" && snapshot === null ? chargeCaller : undefined,
+    );
 
     if (snapshot === null) {
+        if (refresh === "denied") {
+            res.setHeader("Retry-After", String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
+            throw new HttpError(429, "Too many new custom ranges, please try again later");
+        }
+
         // Not a failure: the schedule simply has not produced this yet.
         res.status(202).json({
             org: org.toLowerCase(),

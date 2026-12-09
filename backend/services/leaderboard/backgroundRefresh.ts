@@ -10,10 +10,20 @@ const FAILURE_COOLDOWN_MS = 5 * 60_000;
 const MAX_RATE_LIMIT_COOLDOWN_MS = 60 * 60_000;
 /** Upper bound on simultaneous GitHub collections started from reads. */
 const MAX_CONCURRENT = 2;
+/** Custom ranges get fewer slots, so month and all-time are never locked out. */
+const MAX_CONCURRENT_CUSTOM = 1;
 
 /** Epoch ms until which a failed target is left alone. */
 const retryAfter = new Map<string, number>();
 const running = new Set<string>();
+let runningCustom = 0;
+
+/**
+ * What happened to a refresh request: a run was `started`, one is already
+ * `running` for this target, it has to wait (`waiting`: no free slot, or a
+ * cooldown after a failure), or the caller's `mayStart` check `denied` it.
+ */
+export type RefreshRequest = "started" | "running" | "waiting" | "denied";
 
 /** Rate limited: retry when the quota is back. Anything else: the flat cooldown. */
 const cooldownFor = (error: unknown): number => {
@@ -37,20 +47,30 @@ const cooldownFor = (error: unknown): number => {
  * getting the stored data (or a 202) until it lands. Runs are deduplicated,
  * capped, and paused after a failure so a broken token or an exhausted quota
  * cannot be hammered by page loads.
+ *
+ * `mayStart` is asked only when a new run is about to start, so a caller can
+ * charge for new runs without charging for polls of one that is under way.
  */
 export const requestRefresh = (
     orgLogin: string,
     period: Period,
     customRange?: CustomRange,
-): void => {
+    mayStart: () => boolean = () => true,
+): RefreshRequest => {
     const key = `${orgLogin.toLowerCase()}:${period}:${rangeKeyFor(period, customRange)}`;
+    const isCustom = period === "custom";
 
-    if (running.has(key) || running.size >= MAX_CONCURRENT) return;
+    if (running.has(key)) return "running";
+    if (running.size >= MAX_CONCURRENT) return "waiting";
+    if (isCustom && runningCustom >= MAX_CONCURRENT_CUSTOM) return "waiting";
 
     const blockedUntil = retryAfter.get(key);
-    if (blockedUntil !== undefined && Date.now() < blockedUntil) return;
+    if (blockedUntil !== undefined && Date.now() < blockedUntil) return "waiting";
+
+    if (!mayStart()) return "denied";
 
     running.add(key);
+    if (isCustom) runningCustom += 1;
     void syncLeaderboard(orgLogin, period, { customRange })
         .then(() => {
             retryAfter.delete(key);
@@ -61,5 +81,8 @@ export const requestRefresh = (
         })
         .finally(() => {
             running.delete(key);
+            if (isCustom) runningCustom -= 1;
         });
+
+    return "started";
 };
