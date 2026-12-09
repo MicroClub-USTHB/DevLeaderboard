@@ -205,9 +205,9 @@ Query params:
   the client can trigger a refresh or wait for the cron run.
 - **`400`** for an invalid `org`, `period`, `limit`, `offset`, `q`, or custom range (missing dates,
   `from > to`, future `to`, more than 366 days).
-- **`ETag` / `304`:** every `200` carries a weak ETag derived from `generatedAt`, scope, audience,
-  contributor count, `limit`, `offset`, `rangeKey` and `q`. Send it back as `If-None-Match` to get a
-  bodyless `304`.
+- **`ETag` / `304`:** every `200` carries a weak ETag derived from the snapshot's `updatedAt`
+  (falling back to `generatedAt`), scope, audience, contributor count, `limit`, `offset`,
+  `rangeKey` and `q`. Send it back as `If-None-Match` to get a bodyless `304`.
 
 ### `GET /leaderboard/:org/meta`
 
@@ -266,8 +266,12 @@ GitHub failures are mapped and never surface as `500` from this endpoint:
 - Runs are **sequential** with overlap protection (`noOverlap`), and the timer is `unref`'d so it
   never keeps the process alive.
 - `custom` ranges cannot be scheduled — they are refreshed on demand.
-- **Empty `LEADERBOARD_ORGS` disables the scheduler** (logged as a warning at boot); manual
-  refresh still works for any org.
+- **The API only serves the orgs in `LEADERBOARD_ORGS`**: any other org answers 404, so a
+  visitor cannot make the server collect (and spend GitHub quota on) an arbitrary org.
+- **Empty `LEADERBOARD_ORGS` disables the scheduler** (logged as a warning at boot) and lets
+  the API serve, and refresh on demand, any org.
+- `custom` snapshots expire 30 days after their last refresh (TTL index), so on-demand ranges
+  never pile up in Mongo.
 - A failure in one org or period is logged and swallowed — the read path keeps serving the
   previous snapshot either way.
 

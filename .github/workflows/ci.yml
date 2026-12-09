@@ -22,7 +22,7 @@ jobs:
         run: npm ci && npm run typecheck
       - name: Build frontend
         working-directory: frontend
-        run: npm ci && npm run build
+        run: npm ci && npm run lint && npm run build
       - name: Build and start stack
         # The token only has to be present for the app to boot; the smoke
         # test below never calls GitHub.

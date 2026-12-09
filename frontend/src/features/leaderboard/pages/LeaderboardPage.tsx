@@ -66,12 +66,16 @@ export const LeaderboardPage = (): ReactNode => {
     const offset = (page - 1) * PAGE_SIZE;
     const rawQuery = searchParams.get("q") ?? "";
     const [queryInput, setQueryInput] = useState(rawQuery);
+    const [syncedQuery, setSyncedQuery] = useState(rawQuery);
 
     // The URL stays the source of truth so a search is shareable. Typing is
-    // debounced before it becomes a URL change (and a new API request).
-    useEffect(() => {
+    // debounced before it becomes a URL change (and a new API request). When
+    // the URL changes on its own (back button, a link), the box follows it;
+    // adjusting state during render avoids an extra effect-driven render.
+    if (rawQuery !== syncedQuery) {
+        setSyncedQuery(rawQuery);
         setQueryInput(rawQuery);
-    }, [rawQuery]);
+    }
 
     useEffect(() => {
         const next = queryInput.trim();
@@ -262,7 +266,8 @@ export const LeaderboardPage = (): ReactNode => {
     const totalPages =
         snapshot === null || showAll ? 1 : Math.max(1, Math.ceil(snapshot.total / PAGE_SIZE));
     const firstShown = snapshot === null || snapshot.entries.length === 0 ? 0 : offset + 1;
-    const lastShown = snapshot === null ? 0 : offset + displayEntries.length;
+    // The pinned "you" row is extra, not part of this page's range.
+    const lastShown = snapshot === null ? 0 : offset + snapshot.entries.length;
 
     // Keep a hand-edited page number inside the real range. This also covers a
     // refresh that shrinks the board below the current page.

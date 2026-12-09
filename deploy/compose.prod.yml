@@ -42,6 +42,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
+      # Caddy -> nginx -> backend: both hops are trusted to report the client IP.
+      TRUST_PROXY_HOPS: "2"
       NODE_OPTIONS: --max-old-space-size=200
       DATABASE_HOST: mongo
       DATABASE_PORT: "27017"
@@ -54,6 +56,9 @@ services:
       GITHUB_APP_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
       LEADERBOARD_ORGS: ${LEADERBOARD_ORGS:-MicroClub-USTHB}
       LEADERBOARD_CRON: ${LEADERBOARD_CRON:-0 */6 * * *}
+      # External projects counted on top of the org's own repositories. The
+      # `-` (not `:-`) preserves an explicitly empty value, which disables them.
+      LEADERBOARD_EXTRA_REPOS: ${LEADERBOARD_EXTRA_REPOS-MicroClub-USTHB=maito-guy/wildfire-dz}
       MCID_URL: ${MCID_URL:-}
       MCID_API_KEY: ${MCID_API_KEY:-}
       MCID_DEV_ROLE_IDS: ${MCID_DEV_ROLE_IDS:-}

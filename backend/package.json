@@ -7,7 +7,7 @@
     "dev": "tsx watch server.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
-    "test": "node --import tsx --test services/leaderboard/*.test.ts",
+    "test": "node --import tsx --test services/leaderboard/*.test.ts lib/*.test.ts",
     "typecheck": "tsc --noEmit",
     "discord:report": "tsx scripts/sendDiscordReport.ts"
   },
