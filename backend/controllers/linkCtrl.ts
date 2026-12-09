@@ -37,12 +37,16 @@ const cookieOptions = (link: LinkConfig, maxAgeMs: number): CookieOptions => ({
     maxAge: maxAgeMs,
 });
 
-/** Only a same-site path may be returned to; anything else falls back to the site root. */
+// The Dev tab, where the link panel lives: where sign-in lands when the return path is
+// missing or lost (the state cookie expired), so the panel can show the error.
+const DEV_TAB = "/?scope=dev";
+
+/** Only a same-site path may be returned to; anything else falls back to the Dev tab. */
 export const safeReturnPath = (value: unknown): string => {
-    if (typeof value !== "string") return "/";
-    if (value.length === 0 || value.length > 500) return "/";
-    if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
-    if (/[\u0000-\u001f]/.test(value)) return "/";
+    if (typeof value !== "string") return DEV_TAB;
+    if (value.length === 0 || value.length > 500) return DEV_TAB;
+    if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return DEV_TAB;
+    if (/[\u0000-\u001f]/.test(value)) return DEV_TAB;
     return value;
 };
 
