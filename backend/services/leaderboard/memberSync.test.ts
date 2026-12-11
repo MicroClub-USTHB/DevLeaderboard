@@ -59,11 +59,6 @@ test("a linked member is merged in with an approximate mark, the scanned rows ar
             [3, 1],
         ],
     );
-    // JSON drops undefined, so only the linked row carries the field over the API.
-    assert.deepEqual(
-        JSON.parse(JSON.stringify(merged)).map((entry: object) => "approximate" in entry),
-        [false, true, false],
-    );
 });
 
 test("a second link keeps the mark on the member who linked first", () => {

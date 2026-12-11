@@ -413,7 +413,7 @@ export const LeaderboardPage = (): ReactNode => {
                         </div>
                     </div>
 
-                    <ApproximateNote entries={displayEntries} />
+                    <ApproximateNote entries={[...displayEntries, ...(podiumEntries ?? [])]} />
 
                     {snapshot.entries.length === 0 ? (
                         <EmptyState

@@ -83,7 +83,7 @@ const memberCard = (entry: SnapshotContributor, color: number): WebhookPayload["
             url: `https://github.com/${entry.login}`,
             icon_url: entry.avatarUrl || `https://github.com/${entry.login}.png?size=96`,
         },
-        description: `**${entry.score} pts**${counts ? `  ·  ${counts}` : ""}`,
+        description: `**${entry.approximate === true ? "≈" : ""}${entry.score} pts**${counts ? `  ·  ${counts}` : ""}`,
         // Invisible and wide: every card stretches to the same (maximum) width.
         image: { url: `attachment://${SPACER_NAME}` },
     };
