@@ -84,7 +84,7 @@ failure into the generic `"GitHub is unavailable right now"` 502.
 - **Multi-year collection:** windows are split into ≤364-day chunks and summed per contributor.
 - **Bounded concurrency:** repository scans 5 in parallel, contribution batches 4. All-time dropped
   from **140s → ~37s**; month/custom are ~8s.
-- **Caching:** `month` 60s, `all`/`custom` 24h, `force=1` bypasses it. Snapshots are keyed by
+- **Caching:** `month` 15 min, `all`/`custom` 24h, `force=1` bypasses it. Snapshots are keyed by
   `{org, period, rangeKey}`; the model stores `rangeKey` and `orgCreatedAt` and migrates old
   periods away.
 - **Auth removed:** routes/controller/middleware/user model, JWT config, and
@@ -116,8 +116,8 @@ failure into the generic `"GitHub is unavailable right now"` 502.
 - **202 auto-refresh:** when a period has no snapshot, the page starts the refresh itself once per
   org+period+range and polls every 4s until the snapshot lands. A failed first refresh renders an
   explicit retry panel instead of polling forever.
-- **Forced refresh:** the **Refresh** button sends `force=1`, so it always recomputes. In-flight
-  state disables the button and shows a spinner.
+- **Forced refresh:** the Refresh button was later removed from the page (`0da18f7`), together with
+  its `useRefresh` hook. `POST /refresh` with `force=1` still recomputes.
 - **Auth removed:** `AuthProvider`, auth context, login/register pages, home page, token option in
   the fetch wrapper, and the auth DTOs are gone. `react-hook-form`, `@hookform/resolvers` and
   `zod` were pruned from `package.json`.
@@ -209,8 +209,9 @@ green / bottom-three red zones, and paginate the board.
 - **Pagination.** `GET /leaderboard/:org` accepts `offset` (0–100 000); the frontend requests 20
   rows per page, keeps `page` in the URL, clamps out-of-range pages, and renders numbered pagination
   with ellipses.
-- **Header cleanup.** The trophy logo and the "Switch org" search form are gone; only the
-  `DevLeaderboard` wordmark remains.
+- **Header cleanup.** The trophy logo and the "Switch org" search form were removed; only the
+  `DevLeaderboard` wordmark remained at the time (a later restyle, `95ec3c1`, restored the club
+  mark and a trophy label alongside the "Micro Club | Leaderboard" wordmark).
 - **Rank zones.** Ranks 1–4 get green row/card tints and badges; the bottom three ranks (when the
   board has more than seven entries) get red tints and badges. The page shows a small legend.
 
@@ -277,9 +278,10 @@ allowlist entry the board stays strictly organization-scoped.
 
 ## Stack decisions
 
-- Dark-only theme, deep-blue accent on zinc surfaces, all colors as `@theme` roles
-  (`canvas`, `surface`, `overlay`, `line`, `ink*`, `accent-*`).
-- Self-hosted Inter Variable via `@fontsource-variable/inter` — no runtime font CDN.
+- Light and dark themes, Micro Club blue accent on lavender/white (light) and navy (dark)
+  surfaces, all colors as `@theme` roles (`canvas`, `surface`, `overlay`, `line`, `ink*`,
+  `accent-*`).
+- Self-hosted DM Sans and Bricolage Grotesque via `@fontsource-variable` — no runtime font CDN.
 - Hand-written DTOs (no generated client); one fetch wrapper for every request.
 - TanStack Query owns caching, retries and invalidation. There is no auth state: the app is
   public and the refresh endpoint is rate-limited instead.

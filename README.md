@@ -76,8 +76,8 @@ The repo contains both halves of the product:
 - **Automatic first snapshot.** If a period has never been collected, the page gets a `202`, starts
   the refresh itself, and polls until the snapshot lands.
 - **Caching with an explicit escape hatch.** The server serves `month` snapshots for 15 minutes and
-  `all`/`custom` snapshots for 24 hours; the **Refresh** button sends `force=1` and always
-  recomputes.
+  `all`/`custom` snapshots for 24 hours. The page has no refresh button; `POST /refresh` with
+  `force=1` always recomputes.
 - **Resilient by design:** a stale snapshot stays on screen when GitHub or the API is
   down, with a retry hint and the server's `Retry-After`.
 - **Meta panel:** scoring weights and snapshot freshness.
@@ -96,6 +96,10 @@ is then built from MCID: members holding a Dev role, with their linked GitHub ac
 - Backend: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `GET /link/me`, `POST /link/github`.
   Login uses a signed single-use state cookie and a signed 30-day sliding session cookie; the MCID API key and
   webhook secret never reach the browser.
+- A member who links between two refreshes is added to the stored month and all-time boards from
+  their GitHub contribution graph alone (a few GraphQL requests, no repository scan). Those numbers
+  are not the scan's, so the row is stored and served with `"approximate": true` and the site puts
+  **≈** in front of its score with a one-line explanation. The next full refresh replaces the row.
 - Turn it on with `MCID_PROJECT_ID` (plus `MCID_SERVER_ID`, `MCID_WEBHOOK_ID`, `MCID_WEBHOOK_SECRET`,
   `PUBLIC_URL`, `SESSION_SECRET`; see `backend/.env.example`). Off while `MCID_PROJECT_ID` is empty.
 - Register `<PUBLIC_URL>/api/auth/callback` as a redirect URI on the MCID project.
@@ -205,7 +209,7 @@ backend/
 frontend/
   src/app/               router (root → default org), provider stack, layout, 404
   src/features/
-    leaderboard/         queries + refresh mutation, timeline selector, table/cards, meta
+    leaderboard/         queries, timeline selector, table/cards, meta
   src/shared/
     api/                 typed DTOs and the single fetch wrapper (ApiError, ETag cache)
     lib/                 cn, formatters, UTC date helpers, org validation, toast queue

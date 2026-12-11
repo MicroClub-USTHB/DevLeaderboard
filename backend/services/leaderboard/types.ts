@@ -56,6 +56,12 @@ export interface SnapshotContributor {
     rank: number;
     /** Positive = moved up, negative = moved down, null = new, absent = no baseline. */
     rankChange?: number | null;
+    /**
+     * True for a row merged in when the member linked their GitHub: it is counted
+     * from the contribution graph, not from the repository scan like the others.
+     * The next full refresh rebuilds the row without it.
+     */
+    approximate?: boolean;
 }
 
 export interface SyncResult {

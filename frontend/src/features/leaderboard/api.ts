@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { request, type ApiError } from "@/shared/api/client";
+import { useQuery } from "@tanstack/react-query";
+import { request } from "@/shared/api/client";
 import {
     hasSnapshot,
     type LeaderboardMeta,
@@ -7,11 +7,7 @@ import {
     type LeaderboardSnapshot,
     type Period,
     type Scope,
-    type RefreshResponse,
 } from "@/shared/api/types";
-import { formatRetryDelay } from "@/shared/lib/format";
-import { useToast } from "@/shared/ui/toastContext";
-import { PERIOD_LABELS } from "./constants";
 
 export interface LeaderboardParams {
     org: string;
@@ -23,13 +19,6 @@ export interface LeaderboardParams {
     /** Case-insensitive substring match on contributor logins. */
     q?: string;
     /** Only meaningful for `period: "custom"`. */
-    from?: string;
-    to?: string;
-}
-
-/** What to refresh; omitting the period refreshes the backend's scheduled set. */
-export interface RefreshTarget {
-    period?: Period;
     from?: string;
     to?: string;
 }
@@ -173,59 +162,3 @@ export const useLeaderboardMeta = (org: string) =>
         staleTime: 30_000,
         retry: shouldRetry,
     });
-
-/**
- * Triggers a GitHub re-sync. Always sends `force=1`: an explicit refresh must
- * recompute instead of returning the cached snapshot. Costs quota and is
- * rate-limited server-side, so every outcome is surfaced as a toast.
- */
-export const useRefresh = (org: string) => {
-    const queryClient = useQueryClient();
-    const pushToast = useToast();
-
-    return useMutation<RefreshResponse, ApiError, RefreshTarget | undefined>({
-        mutationFn: async (target) => {
-            const query = new URLSearchParams({ force: "1" });
-
-            if (target?.period !== undefined) {
-                query.set("period", target.period);
-                if (target.period === "custom") {
-                    if (target.from !== undefined) query.set("from", target.from);
-                    if (target.to !== undefined) query.set("to", target.to);
-                }
-            }
-
-            return request<RefreshResponse>(
-                `/leaderboard/${encodeURIComponent(org)}/refresh?${query.toString()}`,
-                { method: "POST" },
-            );
-        },
-        onSuccess: (response) => {
-            // Snapshots changed: refetch the visible period and the meta panel.
-            void queryClient.invalidateQueries({
-                queryKey: ["leaderboard", org.toLowerCase()],
-            });
-            void queryClient.invalidateQueries({
-                queryKey: ["leaderboard-meta", org.toLowerCase()],
-            });
-
-            const labels = response.results
-                .map((result) => PERIOD_LABELS[result.period])
-                .join(", ");
-            pushToast(`Updated ${labels.toLowerCase()} for ${response.org}.`, "success");
-        },
-        onError: (error) => {
-            if (error.status === 429) {
-                pushToast(
-                    error.retryAfterSeconds === null
-                        ? "Too many refreshes. Please wait a moment and try again."
-                        : `Too many refreshes. Try again in ${formatRetryDelay(error.retryAfterSeconds)}.`,
-                    "error",
-                );
-                return;
-            }
-
-            pushToast(error.message, "error");
-        },
-    });
-};

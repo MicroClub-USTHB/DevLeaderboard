@@ -1392,8 +1392,9 @@ export const collectContributions = async (
  * One person's activity over a window, from GitHub's contribution graph only: one GraphQL
  * request per yearly chunk (about ten for the whole history) and no repository scan. It
  * misses what the full scan adds (commits on non-default branches, late-closed PRs, solved
- * issues), so the numbers can be a little lower until the next full refresh. Returns null when
- * GitHub has no such user.
+ * issues), and its commit count is the graph's, not the scan's, so the numbers differ from a
+ * full refresh. Callers must mark the row as approximate. Returns null when GitHub has no
+ * such user.
  */
 export const collectMember = async (
     orgLogin: string,

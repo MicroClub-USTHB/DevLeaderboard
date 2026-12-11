@@ -27,6 +27,8 @@ export interface LeaderboardEntry {
     rank: number;
     /** Movement vs the ~24 h baseline (among Dev members on the Dev view); null = new. Absent for custom ranges and until a baseline exists. */
     rankChange?: number | null;
+    /** True when the member linked after the last full refresh: counted from the contribution graph, not the repository scan. */
+    approximate?: boolean;
 }
 
 /** 200 response of GET /leaderboard/:org — served from Mongo, never GitHub. */
@@ -81,25 +83,6 @@ export interface LeaderboardMeta {
     orgCreatedAt: string | null;
     scoreWeights: ScoreWeights;
     snapshots: SnapshotSummary[];
-}
-
-/** One period's outcome from a refresh run. */
-export interface SyncResult {
-    orgLogin: string;
-    period: Period;
-    rangeKey: string;
-    generatedAt: string;
-    windowFrom: string;
-    windowTo: string;
-    warnings: string[];
-    /** True when a fresh cached snapshot was served without calling GitHub. */
-    skipped: boolean;
-}
-
-/** POST /leaderboard/:org/refresh */
-export interface RefreshResponse {
-    org: string;
-    results: SyncResult[];
 }
 
 /** Field-level validation issue attached to a 400. */

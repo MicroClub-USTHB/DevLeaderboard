@@ -41,6 +41,7 @@ const snapshotContributorSchema = new mongoose.Schema<SnapshotContributor>(
         score: { type: Number, required: true },
         rank: { type: Number, required: true },
         rankChange: { type: Number, default: undefined },
+        approximate: { type: Boolean, default: undefined },
     },
     { _id: false },
 );

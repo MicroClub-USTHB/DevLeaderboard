@@ -4,7 +4,7 @@ import { ToastProvider } from "@/shared/ui/ToastProvider";
 
 /**
  * One client for the whole app. The leaderboard is read-heavy and cheap to
- * cache, so queries stay fresh for a short window and refetch on focus.
+ * cache, so queries stay fresh for a short window and do not refetch on focus.
  */
 const queryClient = new QueryClient({
     defaultOptions: {
