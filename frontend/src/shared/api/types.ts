@@ -83,25 +83,6 @@ export interface LeaderboardMeta {
     snapshots: SnapshotSummary[];
 }
 
-/** One period's outcome from a refresh run. */
-export interface SyncResult {
-    orgLogin: string;
-    period: Period;
-    rangeKey: string;
-    generatedAt: string;
-    windowFrom: string;
-    windowTo: string;
-    warnings: string[];
-    /** True when a fresh cached snapshot was served without calling GitHub. */
-    skipped: boolean;
-}
-
-/** POST /leaderboard/:org/refresh */
-export interface RefreshResponse {
-    org: string;
-    results: SyncResult[];
-}
-
 /** Field-level validation issue attached to a 400. */
 export interface ValidationIssue {
     path: string;
