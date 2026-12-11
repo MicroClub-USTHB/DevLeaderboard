@@ -27,6 +27,7 @@ import { ScoreTable } from "../components/ScoreTable";
 import { StaleDataBanner } from "../components/StaleDataBanner";
 import { TimelineSelector, type TimelineSelection } from "../components/TimelineSelector";
 import { ViewModeSelector } from "../components/ViewModeSelector";
+import { ApproximateNote } from "../components/ApproximateMark";
 
 const isPeriod = (value: string | null): value is Period =>
     value !== null && (PERIODS as readonly string[]).includes(value);
@@ -411,6 +412,8 @@ export const LeaderboardPage = (): ReactNode => {
                             <ViewModeSelector value={viewMode} onChange={changeViewMode} />
                         </div>
                     </div>
+
+                    <ApproximateNote entries={displayEntries} />
 
                     {snapshot.entries.length === 0 ? (
                         <EmptyState

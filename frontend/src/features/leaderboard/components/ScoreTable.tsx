@@ -3,6 +3,7 @@ import type { LeaderboardEntry } from "@/shared/api/types";
 import { cn } from "@/shared/lib/cn";
 import { formatNumber } from "@/shared/lib/format";
 import { rankZone, type RankZone } from "../rankZone";
+import { ApproximateMark } from "./ApproximateMark";
 import { ContributorLink } from "./ContributorLink";
 import { RankBadge } from "./RankBadge";
 import { RankMovement } from "./RankMovement";
@@ -93,6 +94,7 @@ export const ScoreTable = ({ entries, total, viewerLogin }: ScoreTableProps): Re
                                 {formatNumber(entry.issues)}
                             </td>
                             <td className="px-4 py-3 text-right text-sm font-semibold text-ink tabular">
+                                {entry.approximate === true && <ApproximateMark />}
                                 {formatNumber(entry.score)}
                             </td>
                         </tr>

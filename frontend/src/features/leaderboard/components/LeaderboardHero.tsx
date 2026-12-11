@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Trophy } from "lucide-react";
 import type { LeaderboardEntry, LeaderboardSnapshot, Scope } from "@/shared/api/types";
 import { formatDate, formatNumber, formatRelativeTime } from "@/shared/lib/format";
+import { ApproximateMark } from "./ApproximateMark";
 import { ContributorLink } from "./ContributorLink";
 
 interface LeaderboardHeroProps {
@@ -102,6 +103,7 @@ export const LeaderboardHero = ({
                                     nameClassName="text-sm font-semibold text-white"
                                 />
                                 <span className="text-sm font-bold tabular text-[#9cebd1]">
+                                    {entry.approximate === true && <ApproximateMark />}
                                     {formatNumber(entry.score)}
                                 </span>
                             </li>
