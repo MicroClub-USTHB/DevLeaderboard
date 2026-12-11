@@ -46,6 +46,10 @@ const rateLimitConfigSchema = z.object({
     // Manual refreshes hit GitHub, so they get a tight budget per IP.
     RefreshWindowMs: z.coerce.number().int().positive(),
     RefreshMax: z.coerce.number().int().positive(),
+    // A read of a custom range nobody collected yet starts a GitHub collection
+    // too, so each IP can only start a few of those per window.
+    CustomRangeWindowMs: z.coerce.number().int().positive(),
+    CustomRangeMax: z.coerce.number().int().positive(),
     /**
      * Reverse proxies in front of Express (nginx, plus Caddy in production).
      * Without it every request seems to come from the proxy and all visitors

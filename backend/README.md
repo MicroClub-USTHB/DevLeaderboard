@@ -79,6 +79,8 @@ an unknown `LOG_LEVEL`.
 | `DATABASE_NAME` | `devleaderboard` | Database name |
 | `RATE_LIMIT_REFRESH_WINDOW_MS` | `900000` | Window for the refresh bucket |
 | `RATE_LIMIT_REFRESH_MAX` | `10` | Refreshes per window (refreshes spend GitHub quota) |
+| `RATE_LIMIT_CUSTOM_RANGE_WINDOW_MS` | `900000` | Window for new custom ranges started by reads |
+| `RATE_LIMIT_CUSTOM_RANGE_MAX` | `5` | New custom ranges one IP can start collecting per window |
 | `GITHUB_TOKEN` | — | **Required** PAT |
 | `GITHUB_API_URL` | `https://api.github.com` | Override for GitHub Enterprise / failure drills |
 | `GITHUB_TIMEOUT_MS` | `15000` | Per-request timeout to GitHub |

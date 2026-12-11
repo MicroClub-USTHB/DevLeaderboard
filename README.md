@@ -64,7 +64,8 @@ The repo contains both halves of the product:
   selection lives in the URL (`?period=month|all|custom&from=YYYY-MM-DD&to=YYYY-MM-DD&page=N&q=login`)
   so every view, including a search, is shareable and bookmarkable.
 - **No authentication.** Reads and refreshes are public. Refreshes are rate-limited per IP because
-  they spend GitHub quota.
+  they spend GitHub quota. Opening a custom range that was never collected is limited per IP too
+  (`429` + `Retry-After`); ranges already stored are always served.
 - **Desktop table and mobile cards** with rank, commits, pull requests, reviews, issues and the
   weighted score. The table is paginated (20 per page, server-side `offset`), and uses
   Premier-League-style zones: the top four rows are green, the bottom three are red.

@@ -8,6 +8,8 @@ export const defaults = {
     PORT: 3000,
     RATE_LIMIT_REFRESH_WINDOW_MS: 15 * 60 * 1000,
     RATE_LIMIT_REFRESH_MAX: 10,
+    RATE_LIMIT_CUSTOM_RANGE_WINDOW_MS: 15 * 60 * 1000,
+    RATE_LIMIT_CUSTOM_RANGE_MAX: 5,
     // The frontend's nginx sits in front of the API. Production adds Caddy: 2.
     TRUST_PROXY_HOPS: 1,
     GITHUB_API_URL: "https://api.github.com",

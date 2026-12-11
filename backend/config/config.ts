@@ -61,6 +61,11 @@ function loadConfig(): Config {
             RefreshWindowMs:
                 process.env.RATE_LIMIT_REFRESH_WINDOW_MS ?? defaults.RATE_LIMIT_REFRESH_WINDOW_MS,
             RefreshMax: process.env.RATE_LIMIT_REFRESH_MAX ?? defaults.RATE_LIMIT_REFRESH_MAX,
+            CustomRangeWindowMs:
+                process.env.RATE_LIMIT_CUSTOM_RANGE_WINDOW_MS ??
+                defaults.RATE_LIMIT_CUSTOM_RANGE_WINDOW_MS,
+            CustomRangeMax:
+                process.env.RATE_LIMIT_CUSTOM_RANGE_MAX ?? defaults.RATE_LIMIT_CUSTOM_RANGE_MAX,
             TrustProxyHops: process.env.TRUST_PROXY_HOPS?.trim() || defaults.TRUST_PROXY_HOPS,
         },
         GitHub: {
