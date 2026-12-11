@@ -209,8 +209,9 @@ green / bottom-three red zones, and paginate the board.
 - **Pagination.** `GET /leaderboard/:org` accepts `offset` (0–100 000); the frontend requests 20
   rows per page, keeps `page` in the URL, clamps out-of-range pages, and renders numbered pagination
   with ellipses.
-- **Header cleanup.** The trophy logo and the "Switch org" search form are gone; only the
-  `DevLeaderboard` wordmark remains.
+- **Header cleanup.** The trophy logo and the "Switch org" search form were removed; only the
+  `DevLeaderboard` wordmark remained at the time (a later restyle, `95ec3c1`, restored the club
+  mark and a trophy label alongside the "Micro Club | Leaderboard" wordmark).
 - **Rank zones.** Ranks 1–4 get green row/card tints and badges; the bottom three ranks (when the
   board has more than seven entries) get red tints and badges. The page shows a small legend.
 
@@ -277,8 +278,9 @@ allowlist entry the board stays strictly organization-scoped.
 
 ## Stack decisions
 
-- Light and dark themes, deep-blue accent on zinc surfaces, all colors as `@theme` roles
-  (`canvas`, `surface`, `overlay`, `line`, `ink*`, `accent-*`).
+- Light and dark themes, Micro Club blue accent on lavender/white (light) and navy (dark)
+  surfaces, all colors as `@theme` roles (`canvas`, `surface`, `overlay`, `line`, `ink*`,
+  `accent-*`).
 - Self-hosted DM Sans and Bricolage Grotesque via `@fontsource-variable` — no runtime font CDN.
 - Hand-written DTOs (no generated client); one fetch wrapper for every request.
 - TanStack Query owns caching, retries and invalidation. There is no auth state: the app is
