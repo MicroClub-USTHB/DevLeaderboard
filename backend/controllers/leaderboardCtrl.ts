@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { ipKeyGenerator } from "express-rate-limit";
 import { z } from "zod";
 import { config } from "../config/config.js";
 import { HttpError } from "../middleware/errorHandler.js";
@@ -190,7 +191,9 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
     // ranges are served as before, and polling a run under way costs nothing.
     let retryAfterMs = 0;
     const chargeCaller = (): boolean => {
-        const decision = newCustomRanges.tryConsume(req.ip ?? "unknown");
+        // Same key as the refresh limiter: an IPv6 visitor is their /56, so
+        // changing address inside it does not give a new budget.
+        const decision = newCustomRanges.tryConsume(ipKeyGenerator(req.ip ?? "unknown"));
         if (!decision.allowed) retryAfterMs = decision.retryAfterMs;
         return decision.allowed;
     };
