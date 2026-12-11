@@ -74,6 +74,12 @@ export const LeaderboardHero = ({
                             {formatDate(snapshot.windowFrom)} – {formatDate(snapshot.windowTo)}
                         </HeroFact>
                         <HeroFact>Updated {formatRelativeTime(snapshot.generatedAt)}</HeroFact>
+                        {snapshot.monthFloor !== undefined && (
+                            <HeroFact>
+                                This month's activity as of{" "}
+                                {formatRelativeTime(snapshot.monthFloor.generatedAt)}
+                            </HeroFact>
+                        )}
                     </ul>
                 )}
             </div>

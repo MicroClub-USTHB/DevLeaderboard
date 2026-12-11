@@ -115,6 +115,7 @@ const fetchPage = (params: LeaderboardParams, offset: number): Promise<Leaderboa
 /** Pages from different snapshots cannot be joined without repeating or skipping ranks. */
 const sameSnapshot = (first: LeaderboardSnapshot, page: LeaderboardSnapshot): boolean =>
     first.generatedAt === page.generatedAt &&
+    first.monthFloor?.generatedAt === page.monthFloor?.generatedAt &&
     first.total === page.total &&
     first.boardTotal === page.boardTotal &&
     first.windowFrom === page.windowFrom &&
