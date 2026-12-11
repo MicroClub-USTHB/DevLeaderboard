@@ -79,6 +79,10 @@ The repo contains both halves of the product:
   recomputes.
 - **Resilient by design:** a stale snapshot stays on screen when GitHub or the API is
   down, with a retry hint and the server's `Retry-After`.
+- **All time is never below this month.** All time is collected about once a day, so on every read
+  the server raises each all-time count to at least the count in the newer month snapshot, adds
+  anyone who is only on the month board, and ranks again. This uses data already in MongoDB and
+  makes no GitHub call. The page then shows how recent the month data is.
 - **Meta panel:** scoring weights and snapshot freshness.
 - **Light and dark mode.** The app opens in the browser/OS theme and follows it live until you
   choose. The sun/moon toggle in the header switches themes with a circular reveal (a fade where the
