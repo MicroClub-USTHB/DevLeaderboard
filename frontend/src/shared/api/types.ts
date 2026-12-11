@@ -40,6 +40,13 @@ export interface LeaderboardSnapshot {
     generatedAt: string;
     windowFrom: string;
     windowTo: string;
+    /**
+     * Only on `all`, when the newer month snapshot raised or added rows: those
+     * rows count activity up to this `windowTo`, later than the board's own.
+     * `updatedAt` moves on every write to the month document, even one that
+     * keeps `generatedAt` (a member merged in by memberSync).
+     */
+    monthFloor?: { generatedAt: string; windowTo: string; updatedAt: string };
     /** Board size before a `q` filter; `total` is the number of matches. */
     boardTotal: number;
     total: number;

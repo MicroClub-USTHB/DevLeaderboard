@@ -151,6 +151,26 @@ A non-forced refresh serves a cached snapshot while it is fresh:
 coalesce with each other, but never with an ordinary refresh. Ordinary callers may join a forced run
 that is already in progress.
 
+Because of these windows the stored `all` snapshot can end up to about a day before the stored
+`month` one, and would miss activity that month already shows. Collecting `all` more often costs too
+much GitHub quota, so the gap is closed at read time instead, from MongoDB only
+(`services/leaderboard/monthFloor.ts`): when `period=all` is served, each contributor's commits,
+pull requests, reviews and issues are raised to at least their value in the stored `month`
+snapshot, contributors found only in `month` are added, and score, rank and `rankChange` are
+computed again with the normal aggregator against the all-time baseline. This holds because the
+month window is always inside the all-time window. It is a lower bound, not a sum: activity newer
+than the last all-time collection, by someone whose all-time count is already above their month
+count, still appears only after the next all-time refresh. Nothing is lowered, the stored snapshots
+are not modified, and `month` and `custom` reads are unchanged.
+
+When at least one row was raised or added, the `period=all` response carries
+`monthFloor: { "generatedAt", "windowTo", "updatedAt" }`. `generatedAt` and `windowTo` of the
+response still describe the last full all-time collection; the raised rows count activity up to
+`monthFloor.windowTo`. `updatedAt` is the last write to the month document, so it moves even when a
+write keeps `generatedAt` (a member merged in by `memberSync`). The ETag of a raised all-time read
+also includes the `month` snapshot version. `/meta` keeps reporting the stored snapshots as they
+are.
+
 Fixed periods also store a `baseline` of contributor ranks; it starts on the first snapshot and is
 rotated to the previous snapshot's ranks about every 24 hours. Stored entries carry `rankChange`, the
 change since `baseline.capturedAt` (positive up, negative down, `0` unchanged, `null` new, omitted
