@@ -18,6 +18,7 @@ import {
 } from "../services/leaderboard/periods.js";
 import { requestRefresh } from "../services/leaderboard/backgroundRefresh.js";
 import { buildDevBoard, withDevRankChanges } from "../services/leaderboard/devBoard.js";
+import { withMonthFloor } from "../services/leaderboard/monthFloor.js";
 import { getDevRoster } from "../services/roster/devRoster.js";
 import { syncLeaderboard } from "../services/leaderboard/sync.js";
 import type { SyncResult } from "../services/leaderboard/types.js";
@@ -189,10 +190,16 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
         return;
     }
 
+    // All-time is collected about once a day, this month every 15 minutes. The
+    // month snapshot is a lower bound for all-time, so it is applied here, from
+    // Mongo, instead of collecting all-time more often.
+    const month = period === "all" ? await findSnapshot(org, "month", "") : null;
+    const board = withMonthFloor(snapshot, month, config.Score);
+
     // Global is everyone who contributed. Dev keeps only the Dev department, and
     // that is decided here, on the server: the filtered entries, totals and ranks
     // are all computed before anything is sent.
-    let contributors = snapshot.contributors;
+    let contributors = board.contributors;
     let audience = "all";
     if (scope === "dev") {
         if (config.Mcid === undefined) {
@@ -220,8 +227,12 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
     const entries = contributors.slice(offset, offset + limit);
     // Varies with the data, the audience, the projection, the range and the
     // search, so a stale list is never cached. `updatedAt` covers writes that
-    // keep `generatedAt` (a member merged in by memberSync shifts ranks).
-    const version = snapshot.updatedAt?.getTime() ?? snapshot.generatedAt.getTime();
+    // keep `generatedAt` (a member merged in by memberSync shifts ranks). The
+    // all-time board also depends on the month snapshot it was raised with.
+    const versionOf = (doc: { updatedAt?: Date; generatedAt: Date }): number =>
+        doc.updatedAt?.getTime() ?? doc.generatedAt.getTime();
+    const version =
+        month === null ? `${versionOf(snapshot)}` : `${versionOf(snapshot)}.${versionOf(month)}`;
     const etag = `W/"${version}-${scope}-${audience}-${contributors.length}-${limit}-${offset}-${rangeKey}-${query}"`;
 
     res.set("ETag", toHeaderValue(etag));
@@ -237,6 +248,7 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
         generatedAt: snapshot.generatedAt,
         windowFrom: snapshot.windowFrom,
         windowTo: snapshot.windowTo,
+        ...(board.monthFloor !== undefined ? { monthFloor: board.monthFloor } : {}),
         scope,
         boardTotal,
         total: contributors.length,
