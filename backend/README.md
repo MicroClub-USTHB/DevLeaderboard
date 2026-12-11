@@ -201,6 +201,13 @@ Query params:
 }
 ```
 
+An entry can also carry `"approximate": true`. That row was added when the member linked their
+GitHub after the last full refresh. Linking never starts a repository scan, so the row is counted
+from the member's contribution graph alone: its commits are the graph's number, not the scan's, and
+it has none of the scan's extras (other branches, PRs closed later, solved issues). The next full
+refresh of that period rebuilds the row from the scan and the field is gone. Rank and score are
+computed from the numbers shown, like every other row.
+
 - **`202`** when no snapshot exists yet: `{ "org", "period", "rangeKey", "message" }`. Not an error —
   the client can trigger a refresh or wait for the cron run.
 - **`400`** for an invalid `org`, `period`, `limit`, `offset`, `q`, or custom range (missing dates,

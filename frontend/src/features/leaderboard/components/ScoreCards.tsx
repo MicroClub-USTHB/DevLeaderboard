@@ -3,6 +3,7 @@ import type { LeaderboardEntry } from "@/shared/api/types";
 import { cn } from "@/shared/lib/cn";
 import { formatNumber } from "@/shared/lib/format";
 import { rankZone, type RankZone } from "../rankZone";
+import { ApproximateMark } from "./ApproximateMark";
 import { ContributorLink } from "./ContributorLink";
 import { RankBadge } from "./RankBadge";
 import { RankMovement } from "./RankMovement";
@@ -54,6 +55,7 @@ export const ScoreCards = ({ entries, total, viewerLogin }: ScoreCardsProps): Re
                             isYou={isYou}
                         />
                         <span className="text-sm font-semibold text-ink tabular">
+                            {entry.approximate === true && <ApproximateMark />}
                             {formatNumber(entry.score)}
                         </span>
                     </div>

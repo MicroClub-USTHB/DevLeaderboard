@@ -27,6 +27,8 @@ export interface LeaderboardEntry {
     rank: number;
     /** Movement vs the ~24 h baseline (among Dev members on the Dev view); null = new. Absent for custom ranges and until a baseline exists. */
     rankChange?: number | null;
+    /** True when the member linked after the last full refresh: counted from the contribution graph, not the repository scan. */
+    approximate?: boolean;
 }
 
 /** 200 response of GET /leaderboard/:org — served from Mongo, never GitHub. */
