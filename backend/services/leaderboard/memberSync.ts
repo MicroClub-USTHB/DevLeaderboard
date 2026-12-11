@@ -36,6 +36,39 @@ export const withBaselineRankChanges = (
         };
     });
 
+/**
+ * Adds a just-linked member to a stored board and marks their row `approximate`,
+ * because their counts do not come from the repository scan. Rows marked by an
+ * earlier link keep the mark. Returns null when there is nothing to add.
+ */
+export const withLinkedMember = (
+    contributors: readonly SnapshotContributor[],
+    member: RawContributor,
+    baselineRanks: Record<string, number> | undefined,
+): SnapshotContributor[] | null => {
+    const existing: RawContributor[] = contributors.map((entry) => ({
+        key: entry.key,
+        login: entry.login,
+        avatarUrl: entry.avatarUrl,
+        commits: entry.commits,
+        pullRequests: entry.pullRequests,
+        reviews: entry.reviews,
+        issues: entry.issues,
+    }));
+    const entries = aggregate([...existing, member], config.Score);
+
+    // aggregate() drops people with no activity; then there is nothing to add.
+    if (entries.length === contributors.length) return null;
+
+    const approximate = new Set([
+        member.key,
+        ...contributors.filter((entry) => entry.approximate === true).map((entry) => entry.key),
+    ]);
+    return withBaselineRankChanges(entries, baselineRanks).map((entry) =>
+        approximate.has(entry.key) ? { ...entry, approximate: true } : entry,
+    );
+};
+
 const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
     for (const period of PERIODS) {
         const snapshot = await findSnapshot(orgLogin, period, "");
@@ -49,19 +82,8 @@ const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
         });
         if (member === null) continue;
 
-        const existing: RawContributor[] = snapshot.contributors.map((entry) => ({
-            key: entry.key,
-            login: entry.login,
-            avatarUrl: entry.avatarUrl,
-            commits: entry.commits,
-            pullRequests: entry.pullRequests,
-            reviews: entry.reviews,
-            issues: entry.issues,
-        }));
-        const entries = aggregate([...existing, member], config.Score);
-
-        // aggregate() drops people with no activity; then there is nothing to add.
-        if (entries.length === snapshot.contributors.length) continue;
+        const contributors = withLinkedMember(snapshot.contributors, member, snapshot.baseline?.ranks);
+        if (contributors === null) continue;
 
         await upsertSnapshot({
             orgLogin: snapshot.orgLogin,
@@ -72,7 +94,7 @@ const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
             windowTo: snapshot.windowTo,
             // Unchanged on purpose: it still describes when the full scan ran.
             generatedAt: snapshot.generatedAt,
-            contributors: withBaselineRankChanges(entries, snapshot.baseline?.ranks),
+            contributors,
             warnings: snapshot.warnings.includes(APPROXIMATE_NOTE)
                 ? snapshot.warnings
                 : [...snapshot.warnings, APPROXIMATE_NOTE],
@@ -83,8 +105,9 @@ const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
 
 /**
  * A member just linked their GitHub username. If the stored snapshots do not include them
- * yet, fetch only their own activity and merge it in. Never starts a full collection, and
- * never throws (a failure only means they appear after the next scheduled refresh).
+ * yet, fetch only their own activity and merge it in, marked as approximate until the next
+ * full refresh. Never starts a full collection, and never throws (a failure only means they
+ * appear after the next scheduled refresh).
  */
 export const addMemberToSnapshots = (username: string): Promise<void> => {
     const login = username.trim().toLowerCase();
