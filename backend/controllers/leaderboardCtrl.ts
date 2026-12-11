@@ -3,9 +3,11 @@ import { z } from "zod";
 import { config } from "../config/config.js";
 import { HttpError } from "../middleware/errorHandler.js";
 import { toHeaderValue } from "../lib/headerValue.js";
+import { logger } from "../lib/logger.js";
 import {
     findSnapshot,
     findSnapshotSummaries,
+    type LeaderboardSnapshotAttrs,
 } from "../models/leaderboardSnapshot.js";
 import { GitHubError } from "../services/github/errors.js";
 import {
@@ -193,7 +195,18 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
     // All-time is collected about once a day, this month every 15 minutes. The
     // month snapshot is a lower bound for all-time, so it is applied here, from
     // Mongo, instead of collecting all-time more often.
-    const month = period === "all" ? await findSnapshot(org, "month", "") : null;
+    let month: LeaderboardSnapshotAttrs | null = null;
+    if (period === "all") {
+        try {
+            month = await findSnapshot(org, "month", "");
+        } catch (error) {
+            // The floor is an enhancement: serve the stored board without it.
+            logger.warn("could not read the month snapshot for the all-time floor", {
+                org,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
     const board = withMonthFloor(snapshot, month, config.Score);
 
     // Global is everyone who contributed. Dev keeps only the Dev department, and
@@ -231,8 +244,11 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
     // all-time board also depends on the month snapshot it was raised with.
     const versionOf = (doc: { updatedAt?: Date; generatedAt: Date }): number =>
         doc.updatedAt?.getTime() ?? doc.generatedAt.getTime();
-    const version =
-        month === null ? `${versionOf(snapshot)}` : `${versionOf(snapshot)}.${versionOf(month)}`;
+    // Only a raised board depends on the month snapshot; otherwise a month
+    // refresh must not bust the cache.
+    const monthVersion =
+        board.monthFloor !== undefined && month !== null ? `.${versionOf(month)}` : "";
+    const version = `${versionOf(snapshot)}${monthVersion}`;
     const etag = `W/"${version}-${scope}-${audience}-${contributors.length}-${limit}-${offset}-${rangeKey}-${query}"`;
 
     res.set("ETag", toHeaderValue(etag));

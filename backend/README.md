@@ -162,10 +162,12 @@ count, still appears only after the next all-time refresh. Nothing is lowered, t
 are not modified, and `month` and `custom` reads are unchanged.
 
 When at least one row was raised or added, the `period=all` response carries
-`monthFloor: { "generatedAt", "windowTo" }`. `generatedAt` and `windowTo` of the response still
-describe the last full all-time collection; the raised rows count activity up to
-`monthFloor.windowTo`. The ETag of an all-time read also changes whenever the `month` snapshot
-does. `/meta` keeps reporting the stored snapshots as they are.
+`monthFloor: { "generatedAt", "windowTo", "updatedAt" }`. `generatedAt` and `windowTo` of the
+response still describe the last full all-time collection; the raised rows count activity up to
+`monthFloor.windowTo`. `updatedAt` is the last write to the month document, so it moves even when a
+write keeps `generatedAt` (a member merged in by `memberSync`). The ETag of a raised all-time read
+also includes the `month` snapshot version. `/meta` keeps reporting the stored snapshots as they
+are.
 
 Fixed periods also store a `baseline` of contributor ranks; it starts on the first snapshot and is
 rotated to the previous snapshot's ranks about every 24 hours. Stored entries carry `rankChange`, the

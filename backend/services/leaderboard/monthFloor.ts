@@ -1,17 +1,19 @@
 import type { LeaderboardSnapshotAttrs } from "../../models/leaderboardSnapshot.js";
-import { aggregate } from "./aggregator.js";
+import { aggregate, isBotLogin } from "./aggregator.js";
 import { withBaselineRankChanges } from "./memberSync.js";
 import type { RawContributor, ScoreWeights, SnapshotContributor } from "./types.js";
 
 type Board = Pick<
     LeaderboardSnapshotAttrs,
-    "windowFrom" | "windowTo" | "generatedAt" | "contributors" | "baseline"
+    "windowFrom" | "windowTo" | "generatedAt" | "updatedAt" | "contributors" | "baseline"
 >;
 
 /** Which month snapshot raised the all-time board, so the client can say so. */
 export interface MonthFloor {
     generatedAt: Date;
     windowTo: Date;
+    /** Last write to the month document: moves even when `generatedAt` does not. */
+    updatedAt: Date;
 }
 
 export interface FlooredBoard {
@@ -21,6 +23,13 @@ export interface FlooredBoard {
 }
 
 const METRICS = ["commits", "pullRequests", "reviews", "issues"] as const;
+
+/** A row `aggregate` would keep: an identified person, not automation, with some activity. */
+const isCounted = (row: RawContributor): boolean =>
+    row.key.length > 0 &&
+    row.login.length > 0 &&
+    !isBotLogin(row.login) &&
+    row.commits + row.pullRequests + row.reviews + row.issues > 0;
 
 /**
  * The all-time board, never below this month's board.
@@ -52,13 +61,38 @@ export const withMonthFloor = (
             { key, login, avatarUrl, commits, pullRequests, reviews, issues },
         ]),
     );
+    // The collector itself merges by login, because a REST read and a GraphQL
+    // read do not agree on a key for every contributor. So the same person can
+    // carry different keys in the two snapshots. A login shared by two rows is
+    // ambiguous and is never guessed.
+    const byLogin = new Map<string, RawContributor | null>();
+    for (const row of raw.values()) {
+        const login = row.login.toLowerCase();
+        byLogin.set(login, byLogin.has(login) ? null : row);
+    }
 
     let raised = false;
     for (const recent of month.contributors) {
-        const row = raw.get(recent.key);
+        const login = recent.login.toLowerCase();
+        let row = raw.get(recent.key);
         if (row === undefined) {
-            const { key, login, avatarUrl, commits, pullRequests, reviews, issues } = recent;
-            raw.set(key, { key, login, avatarUrl, commits, pullRequests, reviews, issues });
+            const sameLogin = byLogin.get(login);
+            if (sameLogin !== undefined && sameLogin !== null) row = sameLogin;
+        }
+        if (row === undefined) {
+            // aggregate() would drop it, so the board would not change.
+            if (!isCounted(recent)) continue;
+            const added: RawContributor = {
+                key: recent.key,
+                login: recent.login,
+                avatarUrl: recent.avatarUrl,
+                commits: recent.commits,
+                pullRequests: recent.pullRequests,
+                reviews: recent.reviews,
+                issues: recent.issues,
+            };
+            raw.set(added.key, added);
+            if (!byLogin.has(login)) byLogin.set(login, added);
             raised = true;
             continue;
         }
@@ -76,10 +110,16 @@ export const withMonthFloor = (
     const entries = aggregate([...raw.values()], weights);
     return {
         // Stored rows keep any extra field they carry; only the numbers change.
-        contributors: withBaselineRankChanges(entries, all.baseline?.ranks).map((entry) => ({
-            ...stored.get(entry.key),
-            ...entry,
-        })),
-        monthFloor: { generatedAt: month.generatedAt, windowTo: month.windowTo },
+        contributors: withBaselineRankChanges(entries, all.baseline?.ranks).map((entry) => {
+            const merged = { ...stored.get(entry.key), ...entry };
+            // Movement is recomputed above, so a stored badge is never carried over.
+            if (entry.rankChange === undefined) delete merged.rankChange;
+            return merged;
+        }),
+        monthFloor: {
+            generatedAt: month.generatedAt,
+            windowTo: month.windowTo,
+            updatedAt: month.updatedAt ?? month.generatedAt,
+        },
     };
 };

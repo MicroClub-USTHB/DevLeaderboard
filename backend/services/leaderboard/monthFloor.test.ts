@@ -81,7 +81,11 @@ test("issue #14: activity seen only by the month snapshot reaches all-time", () 
     assert.equal(row.issues, 1);
     assert.equal(row.pullRequests, 6);
     assert.equal(row.score, 3 * 1 + 6 * 10 + 1 * 2);
-    assert.deepEqual(board.monthFloor, { generatedAt: MONTH_AT, windowTo: MONTH_AT });
+    assert.deepEqual(board.monthFloor, {
+        generatedAt: MONTH_AT,
+        windowTo: MONTH_AT,
+        updatedAt: MONTH_AT,
+    });
 });
 
 for (const metric of METRICS) {
@@ -215,6 +219,73 @@ test("extra fields on a stored row survive, a bot row is dropped", () => {
     assert.equal(contributors.length, 1);
     assert.equal((contributors[0] as SnapshotContributor & { approximate?: boolean }).approximate, true);
     assert.equal(contributors[0]!.commits, 4);
+});
+
+test("the same login under two keys is one person, not two", () => {
+    const all = allTime({ ana: { commits: 1 } });
+    const month = thisMonth({ ana: { commits: 4 } });
+    // A REST read and a GraphQL read can disagree on the key for one account.
+    month.contributors = month.contributors.map((entry) => ({ ...entry, key: "rest-ana" }));
+
+    const { contributors } = withMonthFloor(all, month, WEIGHTS);
+
+    assert.equal(contributors.length, 1);
+    assert.equal(contributors[0]!.key, "id-ana");
+    assert.equal(contributors[0]!.commits, 4);
+});
+
+test("a stored movement badge is never carried over without a baseline", () => {
+    const stored = rows({ ana: { commits: 1 } }).map((entry) => ({ ...entry, rankChange: 3 }));
+    const all = allTime({}, { contributors: stored });
+    const month = thisMonth({ ana: { commits: 4 } });
+
+    const { contributors } = withMonthFloor(all, month, WEIGHTS);
+
+    assert.equal("rankChange" in byLogin(contributors, "ana"), false);
+});
+
+test("an ambiguous login is never guessed", () => {
+    // Two all-time rows share a login: there is no safe one to raise.
+    const all = allTime({}, {
+        contributors: [
+            { ...rows({ ana: { commits: 5 } })[0]!, key: "id-ana-1" },
+            { ...rows({ ana: { commits: 3 } })[0]!, key: "id-ana-2" },
+        ],
+    });
+    const month = thisMonth({ ana: { commits: 9 } });
+
+    const { contributors } = withMonthFloor(all, month, WEIGHTS);
+
+    // Neither all-time row was raised: the month row is added under its own key.
+    assert.equal(contributors.filter((entry) => entry.login === "ana").length, 3);
+    assert.equal(contributors.find((entry) => entry.key === "id-ana-1")!.commits, 5);
+    assert.equal(contributors.find((entry) => entry.key === "id-ana-2")!.commits, 3);
+    assert.equal(contributors.find((entry) => entry.key === "id-ana")!.commits, 9);
+});
+
+test("the month document's last write is reported, not just its collection time", () => {
+    const written = new Date(MONTH_AT.getTime() + 60 * 60_000);
+    const all = allTime({ ana: { commits: 1 } });
+    const month = thisMonth({ ana: { commits: 4 } }, { updatedAt: written });
+
+    const board = withMonthFloor(all, month, WEIGHTS);
+
+    assert.deepEqual(board.monthFloor, {
+        generatedAt: MONTH_AT,
+        windowTo: MONTH_AT,
+        updatedAt: written,
+    });
+});
+
+test("a month-only bot does not report a floor", () => {
+    const bot = { ...rows({ x: { commits: 4 } })[0]!, key: "id-bot", login: "renovate-bot" };
+    const all = allTime({ ana: { commits: 1 } });
+    const month = thisMonth({}, { contributors: [bot] });
+
+    const board = withMonthFloor(all, month, WEIGHTS);
+
+    assert.equal(board.monthFloor, undefined);
+    assert.equal(board.contributors, all.contributors);
 });
 
 test("the Dev board and its movement are built from the raised rows", () => {

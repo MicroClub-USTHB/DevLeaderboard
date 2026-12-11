@@ -116,6 +116,7 @@ const fetchPage = (params: LeaderboardParams, offset: number): Promise<Leaderboa
 const sameSnapshot = (first: LeaderboardSnapshot, page: LeaderboardSnapshot): boolean =>
     first.generatedAt === page.generatedAt &&
     first.monthFloor?.generatedAt === page.monthFloor?.generatedAt &&
+    first.monthFloor?.updatedAt === page.monthFloor?.updatedAt &&
     first.total === page.total &&
     first.boardTotal === page.boardTotal &&
     first.windowFrom === page.windowFrom &&
