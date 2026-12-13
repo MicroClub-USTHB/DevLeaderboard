@@ -12,8 +12,10 @@
  *   which every new review moves.
  * - `branchCommits`: a branch's commits since the window start, versioned by
  *   the branch's head SHA, which every new commit or force-push moves.
+ * - `contributions`: one user's GraphQL contribution counts for a finished
+ *   chunk of the all-time window, whose dates are fixed.
  */
-export type CacheKind = "pullCommits" | "pullReviews" | "branchCommits";
+export type CacheKind = "pullCommits" | "pullReviews" | "branchCommits" | "contributions";
 
 export interface CollectorCache {
     /** What was stored under `key`, if it was stored for the same `version`. */

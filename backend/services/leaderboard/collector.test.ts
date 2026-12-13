@@ -404,3 +404,42 @@ test("a single user GitHub still cannot answer in time fails the collection", as
         (error: unknown) => error instanceof GitHubError && error.status === 504,
     );
 });
+
+test("finished yearly chunks of all-time are queried once, the running one every time", async () => {
+    const cache = createMemoryCache();
+    const base = squashScenario();
+    let contributionQueries = 0;
+    const client: CollectorClient = {
+        ...base,
+        graphql: async <T>(query: string, variables: Record<string, unknown> = {}): Promise<T> => {
+            if (!query.includes("contributionsCollection")) return base.graphql<T>(query, variables);
+            contributionQueries += 1;
+            const result: Record<string, unknown> = {};
+            for (const [key, login] of Object.entries(variables).filter(([name]) => /^l\d+$/.test(name))) {
+                result[key.replace("l", "u")] = {
+                    id: `node_${login}`,
+                    login,
+                    avatarUrl: "",
+                    contributionsCollection: {
+                        totalCommitContributions: 0,
+                        totalPullRequestContributions: 1,
+                        totalPullRequestReviewContributions: 0,
+                        totalIssueContributions: 0,
+                    },
+                };
+            }
+            return result as T;
+        },
+    };
+    const alicePullRequests = async () => {
+        const result = await collectContributions("TestOrg", "all", NOW, undefined, client, [], cache);
+        return result.contributors.find((entry) => entry.login === "alice")?.pullRequests ?? 0;
+    };
+
+    // The org was created on 2020-01-01: seven yearly chunks up to NOW, one PR each.
+    assert.equal(await alicePullRequests(), 7);
+    assert.equal(contributionQueries, 7);
+
+    assert.equal(await alicePullRequests(), 7);
+    assert.equal(contributionQueries, 8, "only the running chunk is queried again");
+});

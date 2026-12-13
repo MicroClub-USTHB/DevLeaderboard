@@ -1375,6 +1375,59 @@ const queryContributionBatch = async (
     }
 };
 
+/** Bumped if the stored shape of a user's contributions ever changes. */
+const CONTRIBUTIONS_VERSION = "1";
+
+/** A chunk that ended this long ago is settled on GitHub's side and can be stored. */
+const FINISHED_CHUNK_SETTLE_MS = 24 * 60 * 60_000;
+
+/**
+ * `queryContributionBatch` for one chunk, reading finished chunks from the
+ * cache. A finished chunk's dates are fixed, so each user's counts for it are
+ * stored and only users without stored counts are queried. The chunk still
+ * running is always queried; it is also the last one summed, so logins and
+ * avatars come from fresh data. Late changes to past contributions (a deleted
+ * or now private repository) are picked up when the entries expire.
+ */
+const queryContributionChunk = async (
+    batch: UserNode[],
+    orgId: string,
+    chunk: TimeWindow,
+    client: CollectorClient,
+    cache: CollectorCache,
+    cacheable: boolean,
+): Promise<BatchResult[]> => {
+    if (!cacheable) return queryContributionBatch(batch, orgId, chunk, client);
+
+    const keyOf = (user: UserNode): string =>
+        `${orgId}:${user.login.toLowerCase()}:${chunk.from.toISOString()}:${chunk.to.toISOString()}`;
+    const results: Array<BatchResult | undefined> = await Promise.all(
+        batch.map(async (user) => {
+            const stored = await cache.get<BatchUser>("contributions", keyOf(user), CONTRIBUTIONS_VERSION);
+            return stored === undefined ? undefined : { user: stored };
+        }),
+    );
+
+    const missing = batch.filter((_, index) => results[index] === undefined);
+    if (missing.length > 0) {
+        const fetched = await queryContributionBatch(missing, orgId, chunk, client);
+        let next = 0;
+        for (let index = 0; index < batch.length; index += 1) {
+            if (results[index] !== undefined) continue;
+            const result = fetched[next];
+            next += 1;
+            results[index] = result;
+            // Only real counts are stored: a missing user or missing data is
+            // asked again next time, with its warning.
+            if (result.user?.contributionsCollection) {
+                await cache.set("contributions", keyOf(batch[index]), CONTRIBUTIONS_VERSION, result.user);
+            }
+        }
+    }
+
+    return results as BatchResult[];
+};
+
 export const collectContributions = async (
     orgLogin: string,
     period: Period,
@@ -1452,7 +1505,15 @@ export const collectContributions = async (
             const reportedNoData = new Set<string>();
 
             for (const chunk of chunks) {
-                const results = await queryContributionBatch(batch, org.id, chunk, client);
+                const finished = chunk.to.getTime() <= now.getTime() - FINISHED_CHUNK_SETTLE_MS;
+                const results = await queryContributionChunk(
+                    batch,
+                    org.id,
+                    chunk,
+                    client,
+                    cache,
+                    windowEndsNow && finished,
+                );
 
                 results.forEach(({ user: result, error }, index) => {
                     const login = batch[index].login;
