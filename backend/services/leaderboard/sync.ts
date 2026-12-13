@@ -6,6 +6,7 @@ import {
     type SnapshotInput,
 } from "../../models/leaderboardSnapshot.js";
 import { logger } from "../../lib/logger.js";
+import { emptyRequestUsage, topEndpoints, trackRequests } from "../github/requestUsage.js";
 import { aggregate } from "./aggregator.js";
 import { collectContributions, type CollectorClient } from "./collector.js";
 import { classify, type Target } from "./freshness.js";
@@ -134,14 +135,30 @@ const runSync = async (
     const collect = options.collect ?? collectContributions;
     const save = options.save ?? upsertSnapshot;
 
-    const { contributors, warnings, window, orgCreatedAt } = await collect(
-        orgLogin,
-        period,
-        now,
-        options.customRange,
-        undefined,
-        extraReposFor(orgLogin),
-    );
+    // One line per collection, failures included, so the cost of each period
+    // can be read from the logs (#69).
+    const usage = emptyRequestUsage();
+    const collectStartedAt = Date.now();
+    let collected: CollectResult | undefined;
+    try {
+        collected = await trackRequests(usage, () =>
+            collect(orgLogin, period, now, options.customRange, undefined, extraReposFor(orgLogin)),
+        );
+    } finally {
+        logger.info(`collected ${target.orgLogin}/${period}`, {
+            orgLogin: target.orgLogin,
+            period,
+            rangeKey,
+            force,
+            ok: collected !== undefined,
+            durationMs: Date.now() - collectStartedAt,
+            requests: usage.total,
+            restRequests: usage.rest,
+            graphqlRequests: usage.graphql,
+            byEndpoint: Object.fromEntries(topEndpoints(usage)),
+        });
+    }
+    const { contributors, warnings, window, orgCreatedAt } = collected;
     const entries = aggregate(contributors, config.Score);
     const currentRanks = ranksOf(entries);
 
