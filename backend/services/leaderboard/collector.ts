@@ -4,6 +4,7 @@ import { drain, paginateGraphql } from "../github/pagination.js";
 import type { GraphqlPage } from "../github/types.js";
 import { mapWithConcurrency } from "../../lib/concurrency.js";
 import { isBotLogin } from "./aggregator.js";
+import { noCache, type CollectorCache } from "./collectorCache.js";
 import {
     resolveWindow,
     splitWindow,
@@ -550,6 +551,34 @@ const toRestUser = (user: RestUser | null | undefined): UserNode | undefined => 
 const commitUser = (commit: CommitRest): UserNode | undefined =>
     toRestUser(commit.author) ?? toRestUser(commit.committer);
 
+const storedUser = (user: RestUser | null | undefined): RestUser | null =>
+    user ? { login: user.login, id: user.id, node_id: user.node_id, avatar_url: user.avatar_url } : null;
+
+/**
+ * Only the fields the collector reads. Used for cached and freshly read
+ * commits alike, so both are credited exactly the same way, and stored
+ * entries stay small.
+ */
+const storedCommit = (commit: CommitRest): CommitRest => ({
+    sha: commit.sha,
+    author: storedUser(commit.author),
+    committer: storedUser(commit.committer),
+    parents: commit.parents?.map((parent) => ({ sha: parent.sha })),
+    commit: commit.commit
+        ? {
+              message: commit.commit.message,
+              author: commit.commit.author
+                  ? {
+                        name: commit.commit.author.name,
+                        email: commit.commit.author.email,
+                        date: commit.commit.author.date,
+                    }
+                  : null,
+              committer: commit.commit.committer ? { date: commit.commit.committer.date } : null,
+          }
+        : undefined,
+});
+
 /** A merge commit joins histories; crediting it to the merger is a free point. */
 const isMergeCommit = (commit: CommitRest): boolean => (commit.parents?.length ?? 0) > 1;
 
@@ -605,6 +634,8 @@ interface ScanResult {
 
 interface ScanContext {
     client: CollectorClient;
+    /** GitHub data kept from earlier refreshes; see `collectorCache.ts`. */
+    cache: CollectorCache;
     window: TimeWindow;
     warnings: string[];
     users: Map<string, UserNode>;
@@ -838,22 +869,30 @@ const scanMergedPullCommits = async (
     const mergeSha = pull.merge_commit_sha;
     if (mergeSha === null) return;
 
-    const commits: CommitRest[] = [];
-    try {
-        // A PR merged in the window counts all of its commits. Filtering them
-        // by author date would reward a rebase (rewritten commits get new dates)
-        // and hide a squash of work that started in an earlier window.
-        for await (const commit of context.client.paginateRest<CommitRest>(
-            `/repos/${plan.repo.full_name}/pulls/${pull.number}/commits?per_page=100`,
-        )) {
-            commits.push(commit);
+    // A merged PR's commits are frozen, so they are read from GitHub once and
+    // then from the cache, for as long as the merge commit is the same.
+    const cacheKey = `${plan.repo.full_name.toLowerCase()}#${pull.number}`;
+    let commits = await context.cache.get<CommitRest[]>("pullCommits", cacheKey, mergeSha);
+    if (commits === undefined) {
+        const fetched: CommitRest[] = [];
+        try {
+            // A PR merged in the window counts all of its commits. Filtering them
+            // by author date would reward a rebase (rewritten commits get new dates)
+            // and hide a squash of work that started in an earlier window.
+            for await (const commit of context.client.paginateRest<CommitRest>(
+                `/repos/${plan.repo.full_name}/pulls/${pull.number}/commits?per_page=100`,
+            )) {
+                fetched.push(storedCommit(commit));
+            }
+        } catch (error) {
+            if (!isSkippableRepoError(error)) throw error;
+            context.warnings.push(
+                `Could not read commits for ${plan.repo.full_name}#${pull.number}`,
+            );
+            return;
         }
-    } catch (error) {
-        if (!isSkippableRepoError(error)) throw error;
-        context.warnings.push(
-            `Could not read commits for ${plan.repo.full_name}#${pull.number}`,
-        );
-        return;
+        await context.cache.set("pullCommits", cacheKey, mergeSha, fetched);
+        commits = fetched;
     }
 
     if (commits.length === 0) return;
@@ -1066,9 +1105,11 @@ const scanRepos = async (
     privateContributionsVisible: boolean,
     client: CollectorClient,
     warnings: string[],
+    cache: CollectorCache,
 ): Promise<ScanResult> => {
     const context: ScanContext = {
         client,
+        cache,
         window,
         warnings,
         users: new Map(),
@@ -1247,6 +1288,7 @@ export const collectContributions = async (
     customRange?: CustomRange,
     client: CollectorClient = githubClient,
     extraRepos: readonly string[] = [],
+    cache: CollectorCache = noCache,
 ): Promise<CollectResult> => {
     const warnings: string[] = [];
 
@@ -1260,7 +1302,7 @@ export const collectContributions = async (
     //    the member/contributor lists miss and collects the activity GraphQL
     //    cannot express: non-default branches, late-closed PRs and solved issues.
     const privateVisible = await privateContributionsAreVisible(client);
-    const scan = await scanRepos(org.repos, window, privateVisible, client, warnings);
+    const scan = await scanRepos(org.repos, window, privateVisible, client, warnings, cache);
 
     const users: UserNode[] = [...org.members];
 

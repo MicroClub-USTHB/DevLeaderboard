@@ -5,10 +5,12 @@ import {
     type LeaderboardSnapshotAttrs,
     type SnapshotInput,
 } from "../../models/leaderboardSnapshot.js";
+import { mongoCollectorCache } from "../../models/githubCache.js";
 import { logger } from "../../lib/logger.js";
 import { emptyRequestUsage, topEndpoints, trackRequests } from "../github/requestUsage.js";
 import { aggregate } from "./aggregator.js";
 import { collectContributions, type CollectorClient } from "./collector.js";
+import type { CollectorCache } from "./collectorCache.js";
 import { classify, type Target } from "./freshness.js";
 import { rangeKeyFor, type CustomRange, type Period } from "./periods.js";
 import type {
@@ -27,6 +29,7 @@ type CollectFn = (
     customRange?: CustomRange,
     client?: CollectorClient,
     extraRepos?: readonly string[],
+    cache?: CollectorCache,
 ) => Promise<CollectResult>;
 
 /**
@@ -60,6 +63,8 @@ interface SyncOptions {
     collect?: CollectFn;
     save?: (snapshot: SnapshotInput) => Promise<void>;
     find?: FindFn;
+    /** GitHub data kept between refreshes. Production stores it in MongoDB. */
+    cache?: CollectorCache;
     now?: Date;
     /** Bypass the freshness window for an explicit refresh caller. */
     force?: boolean;
@@ -134,6 +139,7 @@ const runSync = async (
 
     const collect = options.collect ?? collectContributions;
     const save = options.save ?? upsertSnapshot;
+    const cache = options.cache ?? mongoCollectorCache;
 
     // One line per collection, failures included, so the cost of each period
     // can be read from the logs (#69).
@@ -142,7 +148,7 @@ const runSync = async (
     let collected: CollectResult | undefined;
     try {
         collected = await trackRequests(usage, () =>
-            collect(orgLogin, period, now, options.customRange, undefined, extraReposFor(orgLogin)),
+            collect(orgLogin, period, now, options.customRange, undefined, extraReposFor(orgLogin), cache),
         );
     } finally {
         logger.info(`collected ${target.orgLogin}/${period}`, {

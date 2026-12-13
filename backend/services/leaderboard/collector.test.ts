@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CollectorClient } from "./collector.js";
+import { GitHubError } from "../github/errors.js";
+import { createMemoryCache } from "./collectorCache.js";
 
 process.env.GITHUB_TOKEN ??= "test-token";
 process.env.LEADERBOARD_ORGS ??= "";
@@ -176,4 +178,71 @@ test("a rebased commit titled (#N) does not lose a credit", async () => {
     ];
     const client = fakeClient(rewritten, [pull(42, "r3")], { 42: originals });
     assert.equal(await commitsFor("alice")(client), 3);
+});
+
+/** Wraps a client, recording every REST path it is asked for. */
+const recording = (client: CollectorClient) => {
+    const paths: string[] = [];
+    const wrapped: CollectorClient = {
+        ...client,
+        paginateRest: <T>(path: string) => {
+            paths.push(path);
+            return client.paginateRest<T>(path);
+        },
+    };
+    return { client: wrapped, paths, count: (part: string) => paths.filter((path) => path.includes(part)).length };
+};
+
+const squashScenario = () =>
+    fakeClient(
+        [commit("squash", "alice", "Feature (#7)", MERGED)],
+        [pull(7, "squash")],
+        {
+            7: [
+                commit("o1", "alice", "first", OCT),
+                commit("o2", "alice", "second", OCT),
+                commit("o3", "alice", "third", OCT),
+            ],
+        },
+    );
+
+const aliceCommits = async (client: CollectorClient, cache: ReturnType<typeof createMemoryCache>) => {
+    const result = await collectContributions("TestOrg", "month", NOW, undefined, client, [], cache);
+    return result.contributors.find((entry) => entry.login === "alice")?.commits ?? 0;
+};
+
+test("a merged PR's commits are read from GitHub once, then from the cache", async () => {
+    const cache = createMemoryCache();
+    const github = recording(squashScenario());
+
+    assert.equal(await aliceCommits(github.client, cache), 3);
+    assert.equal(github.count("/pulls/7/commits"), 1);
+
+    assert.equal(await aliceCommits(github.client, cache), 3);
+    assert.equal(github.count("/pulls/7/commits"), 1, "the second run reads the cache");
+});
+
+test("a merged PR's commits that could not be read are not cached", async () => {
+    const cache = createMemoryCache();
+    const base = squashScenario();
+    let failures = 1;
+    const flaky: CollectorClient = {
+        ...base,
+        paginateRest: <T>(path: string) => {
+            if (path.includes("/pulls/7/commits") && failures > 0) {
+                failures -= 1;
+                // eslint-disable-next-line require-yield
+                return (async function* (): AsyncGenerator<T, void, undefined> {
+                    throw new GitHubError("Not Found", 404);
+                })();
+            }
+            return base.paginateRest<T>(path);
+        },
+    };
+    const github = recording(flaky);
+
+    // Without the PR's commits only the squash commit counts.
+    assert.equal(await aliceCommits(github.client, cache), 1);
+    assert.equal(await aliceCommits(github.client, cache), 3);
+    assert.equal(github.count("/pulls/7/commits"), 2, "the failed read is retried next run");
 });

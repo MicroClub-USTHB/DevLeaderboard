@@ -1,0 +1,41 @@
+/**
+ * GitHub data the collector keeps between refreshes so it is not downloaded
+ * again while it cannot have changed (#69). Only raw GitHub data is stored,
+ * never counts: every refresh still rebuilds the board from scratch, it just
+ * reads stored data where GitHub's own "has this changed?" signal says it may.
+ */
+
+/**
+ * `pullCommits`: a merged PR's commits, versioned by its merge commit SHA.
+ * They are frozen once the PR is merged.
+ */
+export type CacheKind = "pullCommits";
+
+export interface CollectorCache {
+    /** What was stored under `key`, if it was stored for the same `version`. */
+    get: <T>(kind: CacheKind, key: string, version: string) => Promise<T | undefined>;
+    /** Stores `value` under `key`, replacing whatever was there. */
+    set: <T>(kind: CacheKind, key: string, version: string, value: T) => Promise<void>;
+}
+
+/** Stores nothing: every read goes to GitHub. The collector's default. */
+export const noCache: CollectorCache = {
+    get: async () => undefined,
+    set: async () => undefined,
+};
+
+/** Keeps entries for the life of the process. For tests and the measure script. */
+export const createMemoryCache = (): CollectorCache => {
+    const entries = new Map<string, { version: string; value: unknown }>();
+    const id = (kind: CacheKind, key: string): string => `${kind}\u0000${key}`;
+
+    return {
+        get: async <T>(kind: CacheKind, key: string, version: string): Promise<T | undefined> => {
+            const entry = entries.get(id(kind, key));
+            return entry !== undefined && entry.version === version ? (entry.value as T) : undefined;
+        },
+        set: async <T>(kind: CacheKind, key: string, version: string, value: T): Promise<void> => {
+            entries.set(id(kind, key), { version, value: structuredClone(value) });
+        },
+    };
+};
