@@ -488,6 +488,15 @@ const isUnresolvableUser = (error: unknown): boolean =>
         error.type === "NOT_FOUND" ||
         /could not resolve to a user/i.test(error.message));
 
+/**
+ * A batch GitHub could not answer in time (a 502/504 after the client's
+ * retries, or the client's own timeout). Ten users' contributions over a year
+ * can be too heavy for one query, so the batch is retried one user at a time.
+ */
+const isQueryTimeout = (error: unknown): boolean =>
+    error instanceof GitHubError &&
+    (error.status === 502 || error.status === 504 || (error.status === 0 && /timed out/i.test(error.message)));
+
 interface RestUser {
     login: string;
     id: number;
@@ -1347,9 +1356,13 @@ const queryContributionBatch = async (
         );
         return batch.map((_, index) => ({ user: data[`u${index}`] ?? null }));
     } catch (error) {
-        if (!isUnresolvableUser(error)) throw error;
+        const unresolvable = isUnresolvableUser(error);
+        if (!unresolvable && !isQueryTimeout(error)) throw error;
 
         if (batch.length === 1) {
+            // One user GitHub still cannot answer in time fails the run, so the
+            // previous snapshot stays rather than a board missing their counts.
+            if (!unresolvable) throw error;
             const detail = error instanceof Error ? error.message : String(error);
             return [{ user: null, error: `Skipped "${batch[0].login}": ${detail}` }];
         }

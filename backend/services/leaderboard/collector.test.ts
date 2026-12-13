@@ -365,3 +365,42 @@ test("a custom range keeps reading branches from GitHub with its end date", asyn
     assert.equal(request.get("sha"), "main");
     assert.equal(request.get("until"), range.to.toISOString());
 });
+
+/** GraphQL that times out on contribution queries for more than `maxUsers` users. */
+const timingOut = (base: CollectorClient, maxUsers: number) => {
+    let contributionQueries = 0;
+    const client: CollectorClient = {
+        ...base,
+        graphql: async <T>(query: string, variables: Record<string, unknown> = {}): Promise<T> => {
+            if (query.includes("contributionsCollection")) {
+                contributionQueries += 1;
+                const users = Object.keys(variables).filter((key) => /^l\d+$/.test(key)).length;
+                if (users > maxUsers) throw new GitHubError("GitHub API error 504", 504);
+            }
+            return base.graphql<T>(query, variables);
+        },
+    };
+    return { client, queries: () => contributionQueries };
+};
+
+const twoAuthors = () =>
+    fakeClient([commit("a1", "alice", "alice's work", NOV), commit("b1", "bob", "bob's work", NOV)], [], {});
+
+test("a contribution batch GitHub cannot answer in time is retried one user at a time", async () => {
+    const github = timingOut(twoAuthors(), 1);
+    const result = await collectContributions("TestOrg", "month", NOW, undefined, github.client);
+
+    assert.deepEqual(result.contributors.map((entry) => [entry.login, entry.commits]).sort(), [
+        ["alice", 1],
+        ["bob", 1],
+    ]);
+    assert.equal(github.queries(), 3, "the batch, then each user alone");
+});
+
+test("a single user GitHub still cannot answer in time fails the collection", async () => {
+    const github = timingOut(twoAuthors(), 0);
+    await assert.rejects(
+        collectContributions("TestOrg", "month", NOW, undefined, github.client),
+        (error: unknown) => error instanceof GitHubError && error.status === 504,
+    );
+});
