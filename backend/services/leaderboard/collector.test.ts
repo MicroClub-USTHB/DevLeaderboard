@@ -246,3 +246,43 @@ test("a merged PR's commits that could not be read are not cached", async () => 
     assert.equal(await aliceCommits(github.client, cache), 3);
     assert.equal(github.count("/pulls/7/commits"), 2, "the failed read is retried next run");
 });
+
+const list = <T>(items: unknown[]): AsyncGenerator<T, void, undefined> =>
+    (async function* () {
+        for (const item of items) yield item as T;
+    })();
+
+test("a PR's reviews are read again only once the PR has changed", async () => {
+    const cache = createMemoryCache();
+    const base = squashScenario();
+    let updatedAt = MERGED;
+    const client: CollectorClient = {
+        ...base,
+        paginateRest: <T>(path: string) => {
+            // A private repository, so reviews are counted from REST.
+            if (path.startsWith("/orgs/TestOrg/repos?")) {
+                return list<T>([{ full_name: "TestOrg/repo", fork: false, private: true, default_branch: "main" }]);
+            }
+            if (path.startsWith("/repos/TestOrg/repo/pulls?")) {
+                return list<T>([{ ...pull(7, "squash"), updated_at: updatedAt }]);
+            }
+            if (path.startsWith("/repos/TestOrg/repo/pulls/7/reviews?")) {
+                return list<T>([{ user: user("bob"), submitted_at: MERGED }]);
+            }
+            return base.paginateRest<T>(path);
+        },
+    };
+    const github = recording(client);
+    const bobReviews = async () => {
+        const result = await collectContributions("TestOrg", "month", NOW, undefined, github.client, [], cache);
+        return result.contributors.find((entry) => entry.login === "bob")?.reviews ?? 0;
+    };
+
+    assert.equal(await bobReviews(), 1);
+    assert.equal(await bobReviews(), 1);
+    assert.equal(github.count("/pulls/7/reviews"), 1, "an unchanged PR's reviews come from the cache");
+
+    updatedAt = "2026-11-20T10:00:00.000Z";
+    assert.equal(await bobReviews(), 1);
+    assert.equal(github.count("/pulls/7/reviews"), 2, "a changed PR's reviews are read again");
+});

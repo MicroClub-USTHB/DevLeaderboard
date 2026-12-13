@@ -924,6 +924,37 @@ const scanMergedPullCommits = async (
     deductSquashCommit(context, pull);
 };
 
+/**
+ * Every review of a PR, whatever its date: the window is applied by the caller.
+ * A new review updates the PR's `updated_at`, so stored reviews are reused for
+ * as long as it has not moved. Undefined when the reviews could not be read.
+ */
+const readPullReviews = async (
+    repo: RepoRest,
+    pull: PullRest,
+    context: ScanContext,
+): Promise<ReviewRest[] | undefined> => {
+    const cacheKey = `${repo.full_name.toLowerCase()}#${pull.number}`;
+    const cached = await context.cache.get<ReviewRest[]>("pullReviews", cacheKey, pull.updated_at);
+    if (cached !== undefined) return cached;
+
+    const reviews: ReviewRest[] = [];
+    try {
+        for await (const review of context.client.paginateRest<ReviewRest>(
+            `/repos/${repo.full_name}/pulls/${pull.number}/reviews?per_page=100`,
+        )) {
+            reviews.push({ user: storedUser(review.user), submitted_at: review.submitted_at ?? null });
+        }
+    } catch (error) {
+        if (!isSkippableRepoError(error)) throw error;
+        context.warnings.push(`Could not read reviews for ${repo.full_name}#${pull.number}`);
+        return undefined;
+    }
+
+    await context.cache.set("pullReviews", cacheKey, pull.updated_at, reviews);
+    return reviews;
+};
+
 const scanPullRequests = async (plan: RepoPlan, context: ScanContext): Promise<void> => {
     const { repo, extra, full } = plan;
     const from = context.window.from.getTime();
@@ -971,24 +1002,15 @@ const scanPullRequests = async (plan: RepoPlan, context: ScanContext): Promise<v
             // A review submitted in the window necessarily updates the PR, so
             // this updated-desc listing visits every PR that can hold one.
             const reviewers = new Map<string, UserNode>();
-            try {
-                for await (const review of context.client.paginateRest<ReviewRest>(
-                    `/repos/${repo.full_name}/pulls/${pull.number}/reviews?per_page=100`,
-                )) {
-                    if (review.submitted_at === null) continue;
-                    const submittedAt = timeOf(review.submitted_at);
-                    if (submittedAt < from || submittedAt > to) continue;
+            for (const review of (await readPullReviews(repo, pull, context)) ?? []) {
+                if (review.submitted_at === null) continue;
+                const submittedAt = timeOf(review.submitted_at);
+                if (submittedAt < from || submittedAt > to) continue;
 
-                    const reviewer = toRestUser(review.user);
-                    if (reviewer === undefined) continue;
-                    recordUser(context, reviewer);
-                    reviewers.set(reviewer.login.toLowerCase(), reviewer);
-                }
-            } catch (error) {
-                if (!isSkippableRepoError(error)) throw error;
-                context.warnings.push(
-                    `Could not read reviews for ${repo.full_name}#${pull.number}`,
-                );
+                const reviewer = toRestUser(review.user);
+                if (reviewer === undefined) continue;
+                recordUser(context, reviewer);
+                reviewers.set(reviewer.login.toLowerCase(), reviewer);
             }
 
             // A merged PR's own commits may not be reachable from any branch

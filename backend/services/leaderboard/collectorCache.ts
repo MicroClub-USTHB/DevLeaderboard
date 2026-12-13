@@ -6,10 +6,12 @@
  */
 
 /**
- * `pullCommits`: a merged PR's commits, versioned by its merge commit SHA.
- * They are frozen once the PR is merged.
+ * - `pullCommits`: a merged PR's commits, versioned by its merge commit SHA.
+ *   They are frozen once the PR is merged.
+ * - `pullReviews`: all of a PR's reviews, versioned by the PR's `updated_at`,
+ *   which every new review moves.
  */
-export type CacheKind = "pullCommits";
+export type CacheKind = "pullCommits" | "pullReviews";
 
 export interface CollectorCache {
     /** What was stored under `key`, if it was stored for the same `version`. */
