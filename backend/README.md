@@ -178,6 +178,27 @@ without a baseline). On `scope=dev` movement is computed at read time against th
 the current Dev members (re-ranked 1..n among them); `custom` ranges omit it. The raw baseline is
 never sent to clients.
 
+### Stored GitHub data
+
+A collection does not download again what cannot have changed since the last one
+(`services/leaderboard/collectorCache.ts`, stored in the `githubcacheentries` collection by
+`models/githubCache.ts`). Each entry is GitHub's raw data with a version taken from a signal GitHub
+already returns, and is read from GitHub again only when that version changes:
+
+| Data | Version | Why it is safe |
+|---|---|---|
+| A merged PR's commits | the merge commit SHA | frozen once the PR is merged |
+| A PR's reviews (all of them) | the PR's `updated_at` | every new review moves it |
+| A branch's commits since the window start (`month`, `all`) | the branch's head SHA | every new commit or force-push moves it |
+| A user's GraphQL counts for a finished yearly chunk of `all` | fixed | the chunk ended more than a day ago |
+
+Only raw data is stored, never counts: every collection still rebuilds the board from scratch, so
+deduplication, squash/rebase handling and the period filters work exactly as without the cache.
+Entries expire after 7 days (a TTL index), so everything is read from GitHub again at least weekly,
+which covers deleted repositories, rewritten history and late changes to past contributions. A cache
+that cannot be read or written never fails a collection: it then reads GitHub as it would without
+the cache. Custom ranges read branches and contributions from GitHub as before.
+
 ---
 
 ## API reference
@@ -348,7 +369,7 @@ backend/
   services/
     leaderboard/   collector → aggregator → sync (single-flight writes, TTL cache)
     github/        typed REST/GraphQL client (timeout, backoff, rate-limit merge)
-  models/        Mongoose schema (LeaderboardSnapshot) + migration
+  models/        Mongoose schemas (LeaderboardSnapshot, GitHubCacheEntry) + migration
   jobs/          node-cron scheduler + boot refresh
   middleware/    request logging, error handling
   lib/           structured JSON logger, bounded-concurrency helper
@@ -394,7 +415,9 @@ Key decisions:
   complete org commit set can suppress duplicate SHAs. Their activity is always merged from the
   direct scan because the organization-scoped contribution graph cannot see them.
 - **Resilient collection:** bot logins are dropped before querying, and a single unresolvable login
-  is retried alone and skipped instead of failing the batch.
+  is retried alone and skipped instead of failing the batch. A batch GitHub cannot answer in time
+  (`502`/`504`) is retried one login at a time; a single login that still times out fails the
+  collection, so the previous snapshot stays.
 - **Security:** helmet, per-IP refresh rate limiting, credential redaction in logs, query strings
   never logged (they may carry secrets). No user accounts and no JWT. The only cookies are the signed
   `lb_state` and `lb_session` used by the MCID link flow.
@@ -410,6 +433,11 @@ One JSON object per line:
 Envelope fields (`time`, `level`, `msg`) are written last so caller fields can't forge them, and
 any key matching `token|secret|password|authorization|credential|cookie|api key` is redacted
 automatically. The logger never throws (unserializable fields degrade to a note).
+
+Every collection, failed ones included, logs one `collected <org>/<period>` line with its
+`durationMs`, the GitHub requests it sent (`requests`, `restRequests`, `graphqlRequests`, retries
+included) and `byEndpoint`, the requests per endpoint with logins, repositories and numbers replaced
+by placeholders.
 
 ---
 
@@ -440,6 +468,7 @@ Live verification performed against `MicroClub-USTHB`:
 | `npm start` | Run the compiled server |
 | `npm run typecheck` | Strict type check |
 | `npm run discord:report` | Post the daily Discord report once, now |
+| `npm run measure:refresh -- [all\|month] [org] [--warm]` | Run one collection without MongoDB and print the GitHub requests it cost; `--warm` runs it again with what the first run stored and lists any count that differs |
 
 ---
 
