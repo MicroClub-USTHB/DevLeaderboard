@@ -10,8 +10,10 @@
  *   They are frozen once the PR is merged.
  * - `pullReviews`: all of a PR's reviews, versioned by the PR's `updated_at`,
  *   which every new review moves.
+ * - `branchCommits`: a branch's commits since the window start, versioned by
+ *   the branch's head SHA, which every new commit or force-push moves.
  */
-export type CacheKind = "pullCommits" | "pullReviews";
+export type CacheKind = "pullCommits" | "pullReviews" | "branchCommits";
 
 export interface CollectorCache {
     /** What was stored under `key`, if it was stored for the same `version`. */

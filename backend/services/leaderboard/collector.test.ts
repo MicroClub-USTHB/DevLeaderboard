@@ -286,3 +286,82 @@ test("a PR's reviews are read again only once the PR has changed", async () => {
     assert.equal(await bobReviews(), 1);
     assert.equal(github.count("/pulls/7/reviews"), 2, "a changed PR's reviews are read again");
 });
+
+test("a branch's commits are read again only once its head has moved", async () => {
+    const cache = createMemoryCache();
+    const base = squashScenario();
+    let head = "head-1";
+    let baseCommits = [commit("squash", "alice", "Feature (#7)", MERGED)];
+    const client: CollectorClient = {
+        ...base,
+        paginateRest: <T>(path: string) => {
+            if (path.startsWith("/repos/TestOrg/repo/branches?")) {
+                return list<T>([{ name: "main", commit: { sha: head } }]);
+            }
+            if (path.startsWith("/repos/TestOrg/repo/commits?")) return list<T>(baseCommits);
+            return base.paginateRest<T>(path);
+        },
+    };
+    const github = recording(client);
+
+    assert.equal(await aliceCommits(github.client, cache), 3);
+    assert.equal(await aliceCommits(github.client, cache), 3);
+    assert.equal(github.count("/repo/commits?"), 1, "an unchanged branch comes from the cache");
+
+    const request = new URLSearchParams(github.paths.find((path) => path.includes("/repo/commits?"))!.split("?")[1]);
+    assert.equal(request.get("sha"), "head-1", "the stored list is read at the head it is stored under");
+    assert.equal(request.get("until"), null);
+
+    head = "head-2";
+    baseCommits = [...baseCommits, commit("n1", "alice", "new work", "2026-11-20T10:00:00.000Z")];
+    assert.equal(await aliceCommits(github.client, cache), 4);
+    assert.equal(github.count("/repo/commits?"), 2, "a moved head is read again");
+});
+
+test("stored branch commits dated after the window end are not counted", async () => {
+    const cache = createMemoryCache();
+    const base = squashScenario();
+    const later = "2026-12-05T10:00:00.000Z"; // after NOW
+    const client: CollectorClient = {
+        ...base,
+        paginateRest: <T>(path: string) => {
+            if (path.startsWith("/repos/TestOrg/repo/branches?")) {
+                return list<T>([{ name: "main", commit: { sha: "head" } }]);
+            }
+            if (path.startsWith("/repos/TestOrg/repo/commits?")) {
+                return list<T>([
+                    commit("squash", "alice", "Feature (#7)", MERGED),
+                    commit("f1", "alice", "from the future", later),
+                ]);
+            }
+            return base.paginateRest<T>(path);
+        },
+    };
+
+    assert.equal(await aliceCommits(client, cache), 3);
+    assert.equal(await aliceCommits(client, cache), 3);
+});
+
+test("a custom range keeps reading branches from GitHub with its end date", async () => {
+    const cache = createMemoryCache();
+    const base = squashScenario();
+    const client: CollectorClient = {
+        ...base,
+        paginateRest: <T>(path: string) => {
+            if (path.startsWith("/repos/TestOrg/repo/branches?")) {
+                return list<T>([{ name: "main", commit: { sha: "head" } }]);
+            }
+            return base.paginateRest<T>(path);
+        },
+    };
+    const github = recording(client);
+    const range = { from: new Date("2026-11-01T00:00:00.000Z"), to: new Date("2026-11-20T00:00:00.000Z") };
+
+    await collectContributions("TestOrg", "custom", NOW, range, github.client, [], cache);
+    await collectContributions("TestOrg", "custom", NOW, range, github.client, [], cache);
+
+    assert.equal(github.count("/repo/commits?"), 2);
+    const request = new URLSearchParams(github.paths.find((path) => path.includes("/repo/commits?"))!.split("?")[1]);
+    assert.equal(request.get("sha"), "main");
+    assert.equal(request.get("until"), range.to.toISOString());
+});

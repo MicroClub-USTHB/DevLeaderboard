@@ -497,6 +497,8 @@ interface RestUser {
 
 interface BranchRest {
     name: string;
+    /** The branch's head. Absent on the default-branch fallback. */
+    commit?: { sha: string };
 }
 
 interface CommitRest {
@@ -637,6 +639,8 @@ interface ScanContext {
     /** GitHub data kept from earlier refreshes; see `collectorCache.ts`. */
     cache: CollectorCache;
     window: TimeWindow;
+    /** True for month and all-time: the window ends at the time of the refresh. */
+    windowEndsNow: boolean;
     warnings: string[];
     users: Map<string, UserNode>;
     publicExtra: Map<string, ActivityCounts>;
@@ -715,12 +719,18 @@ const listBranches = async (repo: RepoRest, context: ScanContext): Promise<Branc
 
 const forEachCommit = async (
     repo: RepoRest,
-    branch: string,
+    branch: BranchRest,
     context: ScanContext,
     visit: (commit: CommitRest) => void,
 ): Promise<void> => {
+    const head = branch.commit?.sha;
+    if (head !== undefined && context.windowEndsNow) {
+        await forEachStoredCommit(repo, branch.name, head, context, visit);
+        return;
+    }
+
     const query = new URLSearchParams({
-        sha: branch,
+        sha: branch.name,
         since: context.window.from.toISOString(),
         until: context.window.to.toISOString(),
         per_page: "100",
@@ -734,7 +744,52 @@ const forEachCommit = async (
         }
     } catch (error) {
         if (!isSkippableRepoError(error)) throw error;
-        context.warnings.push(`Could not read branch "${branch}" of ${repo.full_name}`);
+        context.warnings.push(`Could not read branch "${branch.name}" of ${repo.full_name}`);
+    }
+};
+
+/**
+ * A branch whose head has not moved has the same commits as last time, so
+ * they are stored per branch and head and read from GitHub again only when the
+ * head moves (a new commit or a force-push). For windows that end now: they
+ * are read without `until` and the end is applied here, so one stored list
+ * serves every later refresh. Requesting the head SHA rather than the branch
+ * name keeps the list matched to the head it is stored under.
+ */
+const forEachStoredCommit = async (
+    repo: RepoRest,
+    branchName: string,
+    head: string,
+    context: ScanContext,
+    visit: (commit: CommitRest) => void,
+): Promise<void> => {
+    const since = context.window.from.toISOString();
+    const cacheKey = `${repo.full_name.toLowerCase()}@${branchName}@${since}`;
+    let commits = await context.cache.get<CommitRest[]>("branchCommits", cacheKey, head);
+    if (commits === undefined) {
+        const fetched: CommitRest[] = [];
+        const query = new URLSearchParams({ sha: head, since, per_page: "100" });
+        try {
+            for await (const commit of context.client.paginateRest<CommitRest>(
+                `/repos/${repo.full_name}/commits?${query.toString()}`,
+            )) {
+                fetched.push(storedCommit(commit));
+            }
+        } catch (error) {
+            if (!isSkippableRepoError(error)) throw error;
+            context.warnings.push(`Could not read branch "${branchName}" of ${repo.full_name}`);
+            return;
+        }
+        await context.cache.set("branchCommits", cacheKey, head, fetched);
+        commits = fetched;
+    }
+
+    // The same bound `until` applies: GitHub filters on the commit date.
+    const to = context.window.to.getTime();
+    for (const commit of commits) {
+        const committedAt = commit.commit?.committer?.date;
+        if (committedAt !== undefined && timeOf(committedAt) > to) continue;
+        visit(commit);
     }
 };
 
@@ -755,7 +810,9 @@ const prepareRepo = async (repo: RepoRest, context: ScanContext): Promise<RepoPl
     const extra = useFull ? null : repo.private ? context.privateExtra : context.publicExtra;
     const full = useFull ? (external ? context.externalFull : context.privateFull) : null;
 
-    await mapWithConcurrency([...baselineBranches], BRANCH_CONCURRENCY, async (branch) => {
+    const byName = new Map(branches.map((branch) => [branch.name, branch]));
+    await mapWithConcurrency([...baselineBranches], BRANCH_CONCURRENCY, async (name) => {
+        const branch = byName.get(name) ?? { name };
         await forEachCommit(repo, branch, context, (commit) => {
             const user = commitUser(commit);
             if (user !== undefined) recordUser(context, user);
@@ -795,7 +852,7 @@ const scanExtraBranches = async (plan: RepoPlan, context: ScanContext): Promise<
     const external = repo.external === true;
 
     await mapWithConcurrency(extraBranches, BRANCH_CONCURRENCY, async (branch) => {
-        await forEachCommit(repo, branch.name, context, (commit) => {
+        await forEachCommit(repo, branch, context, (commit) => {
             if (!external) context.orgCommits.add(commit.sha);
             if (isMergeCommit(commit)) return;
 
@@ -1128,11 +1185,13 @@ const scanRepos = async (
     client: CollectorClient,
     warnings: string[],
     cache: CollectorCache,
+    windowEndsNow: boolean,
 ): Promise<ScanResult> => {
     const context: ScanContext = {
         client,
         cache,
         window,
+        windowEndsNow,
         warnings,
         users: new Map(),
         publicExtra: new Map(),
@@ -1324,7 +1383,8 @@ export const collectContributions = async (
     //    the member/contributor lists miss and collects the activity GraphQL
     //    cannot express: non-default branches, late-closed PRs and solved issues.
     const privateVisible = await privateContributionsAreVisible(client);
-    const scan = await scanRepos(org.repos, window, privateVisible, client, warnings, cache);
+    const windowEndsNow = window.to.getTime() >= now.getTime();
+    const scan = await scanRepos(org.repos, window, privateVisible, client, warnings, cache, windowEndsNow);
 
     const users: UserNode[] = [...org.members];
 
