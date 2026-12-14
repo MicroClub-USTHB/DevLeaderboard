@@ -682,6 +682,12 @@ interface ScanContext {
     /** Credits to remove for squash commits already counted from the branch scan. */
     commitDeductions: Map<string, ActivityCounts>;
     privateContributionsVisible: boolean;
+    /**
+     * Each account's login as GitHub gives it in this run's fresh responses, by
+     * node id. Stored commits and reviews name an account by the login it had
+     * when they were stored; see `relabelRenamedUsers`.
+     */
+    currentUsers: Map<string, UserNode>;
 }
 
 interface RepoPlan {
@@ -723,6 +729,59 @@ const recordUser = (context: ScanContext, user: UserNode): void => {
     if (!context.users.has(key)) context.users.set(key, user);
 };
 
+/** Remembers the login GitHub gave an account in a response read during this run. */
+const noteCurrentUser = (context: ScanContext, user: RestUser | null | undefined): void => {
+    const node = toRestUser(user);
+    if (node !== undefined) context.currentUsers.set(node.id, node);
+};
+
+const noteCommitUsers = (context: ScanContext, commit: CommitRest): void => {
+    noteCurrentUser(context, commit.author);
+    noteCurrentUser(context, commit.committer);
+};
+
+/**
+ * Stored commits and reviews name each account by the login it had when they
+ * were stored, so a user who renamed their account since would be split across
+ * two logins. Moves every count and seen account to the login this run's fresh
+ * data gives the same account. An account no fresh response names keeps its
+ * stored login.
+ */
+const relabelRenamedUsers = (context: ScanContext): void => {
+    const renamed = (user: UserNode): UserNode | undefined => {
+        const current = context.currentUsers.get(user.id);
+        return current !== undefined && current.login !== user.login ? current : undefined;
+    };
+
+    for (const [key, user] of [...context.users]) {
+        const current = renamed(user);
+        if (current === undefined) continue;
+        context.users.delete(key);
+        recordUser(context, current);
+    }
+
+    const activities = [
+        context.publicExtra,
+        context.privateExtra,
+        context.privateFull,
+        context.externalFull,
+        context.commitDeductions,
+    ];
+    for (const activity of activities) {
+        for (const [key, counts] of [...activity]) {
+            const current = renamed(counts.user);
+            if (current === undefined) continue;
+            activity.delete(key);
+            const target = activityFor(activity, current);
+            target.user = current;
+            target.commits += counts.commits;
+            target.pullRequests += counts.pullRequests;
+            target.reviews += counts.reviews;
+            target.issues += counts.issues;
+        }
+    }
+};
+
 const listBranches = async (repo: RepoRest, context: ScanContext): Promise<BranchRest[]> => {
     const path = `/repos/${repo.full_name}/branches?per_page=100`;
     try {
@@ -759,6 +818,7 @@ const forEachCommit = async (
         for await (const commit of context.client.paginateRest<CommitRest>(
             `/repos/${repo.full_name}/commits?${query.toString()}`,
         )) {
+            noteCommitUsers(context, commit);
             visit(commit);
         }
     } catch (error) {
@@ -792,6 +852,7 @@ const forEachStoredCommit = async (
             for await (const commit of context.client.paginateRest<CommitRest>(
                 `/repos/${repo.full_name}/commits?${query.toString()}`,
             )) {
+                noteCommitUsers(context, commit);
                 fetched.push(storedCommit(commit));
             }
         } catch (error) {
@@ -958,6 +1019,7 @@ const scanMergedPullCommits = async (
             for await (const commit of context.client.paginateRest<CommitRest>(
                 `/repos/${plan.repo.full_name}/pulls/${pull.number}/commits?per_page=100`,
             )) {
+                noteCommitUsers(context, commit);
                 fetched.push(storedCommit(commit));
             }
         } catch (error) {
@@ -1019,6 +1081,7 @@ const readPullReviews = async (
         for await (const review of context.client.paginateRest<ReviewRest>(
             `/repos/${repo.full_name}/pulls/${pull.number}/reviews?per_page=100`,
         )) {
+            noteCurrentUser(context, review.user);
             reviews.push({ user: storedUser(review.user), submitted_at: review.submitted_at ?? null });
         }
     } catch (error) {
@@ -1041,6 +1104,7 @@ const scanPullRequests = async (plan: RepoPlan, context: ScanContext): Promise<v
         for await (const pull of context.client.paginateRest<PullRest>(path)) {
             if (timeOf(pull.updated_at) < from) break;
 
+            noteCurrentUser(context, pull.user);
             const author = toRestUser(pull.user);
             if (author !== undefined) recordUser(context, author);
 
@@ -1134,6 +1198,8 @@ const scanIssues = async (plan: RepoPlan, context: ScanContext): Promise<void> =
 
             const opener = toRestUser(issue.user);
             const closer = toRestUser(issue.closed_by);
+            noteCurrentUser(context, issue.user);
+            noteCurrentUser(context, issue.closed_by);
             if (opener !== undefined) recordUser(context, opener);
             if (closer !== undefined) recordUser(context, closer);
 
@@ -1205,6 +1271,8 @@ const scanRepos = async (
     warnings: string[],
     cache: CollectorCache,
     windowEndsNow: boolean,
+    /** Accounts read fresh before the scan (the org's members), with their current logins. */
+    knownUsers: readonly UserNode[],
 ): Promise<ScanResult> => {
     const context: ScanContext = {
         client,
@@ -1228,6 +1296,7 @@ const scanRepos = async (
         seenExtraIssues: new Set(),
         commitDeductions: new Map(),
         privateContributionsVisible,
+        currentUsers: new Map(knownUsers.map((user) => [user.id, user])),
     };
 
     const preparePlans = async (group: RepoRest[]): Promise<RepoPlan[]> => {
@@ -1258,6 +1327,7 @@ const scanRepos = async (
     // that stops an allowed external fork from double-counting the same SHA.
     await scanPlans(await preparePlans(repos.filter((repo) => repo.external !== true)));
     await scanPlans(await preparePlans(repos.filter((repo) => repo.external === true)));
+    relabelRenamedUsers(context);
 
     return {
         users: context.users,
@@ -1460,7 +1530,16 @@ export const collectContributions = async (
     //    cannot express: non-default branches, late-closed PRs and solved issues.
     const privateVisible = await privateContributionsAreVisible(client);
     const windowEndsNow = window.to.getTime() >= now.getTime();
-    const scan = await scanRepos(org.repos, window, privateVisible, client, warnings, cache, windowEndsNow);
+    const scan = await scanRepos(
+        org.repos,
+        window,
+        privateVisible,
+        client,
+        warnings,
+        cache,
+        windowEndsNow,
+        org.members,
+    );
 
     const users: UserNode[] = [...org.members];
 

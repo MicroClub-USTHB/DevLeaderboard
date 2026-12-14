@@ -194,6 +194,10 @@ already returns, and is read from GitHub again only when that version changes:
 
 Only raw data is stored, never counts: every collection still rebuilds the board from scratch, so
 deduplication, squash/rebase handling and the period filters work exactly as without the cache.
+Stored commits and reviews name each account by the login it had when they were stored; before the
+board is built, their counts move to the login that the collection's fresh data (the org's members,
+PRs, issues, and anything just downloaded) gives the same GitHub account, so a renamed user is not
+split across two logins.
 Entries expire after 7 days (a TTL index), so everything is read from GitHub again at least weekly,
 which covers deleted repositories, rewritten history and late changes to past contributions. A cache
 that cannot be read or written never fails a collection: it then reads GitHub as it would without

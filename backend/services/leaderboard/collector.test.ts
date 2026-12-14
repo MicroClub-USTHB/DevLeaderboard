@@ -453,3 +453,94 @@ test("finished yearly chunks of all-time are queried once, the running one every
     assert.equal(await alicePullRequests(), 7);
     assert.equal(contributionQueries, 8, "only the running chunk is queried again");
 });
+
+/** One GitHub account (fixed ids) under the login it has at the time. */
+const account = (login: string, id: number) => ({ login, id, node_id: `node_${id}`, avatar_url: "" });
+
+const authoredBy = (record: Record<string, unknown>, who: ReturnType<typeof account>) => ({
+    ...record,
+    author: who,
+    committer: who,
+});
+
+/** Every login on the board with its counts, for comparing whole boards. */
+const boardOf = async (client: CollectorClient, cache: ReturnType<typeof createMemoryCache>) =>
+    (await collectContributions("TestOrg", "month", NOW, undefined, client, [], cache)).contributors
+        .filter((entry) => entry.commits + entry.pullRequests + entry.reviews + entry.issues > 0)
+        .map((entry) => `${entry.login}: commits=${entry.commits} prs=${entry.pullRequests} reviews=${entry.reviews}`)
+        .sort();
+
+test("a merged PR's stored commits are credited to the author's current login", async () => {
+    const renamable = (login: string) => {
+        const who = account(login, 41);
+        return fakeClient(
+            [authoredBy(commit("squash", login, "Feature (#7)", MERGED), who)],
+            [{ ...pull(7, "squash"), user: who }],
+            {
+                7: [
+                    authoredBy(commit("o1", login, "first", OCT), who),
+                    authoredBy(commit("o2", login, "second", OCT), who),
+                    authoredBy(commit("o3", login, "third", OCT), who),
+                ],
+            },
+        );
+    };
+    const cache = createMemoryCache();
+
+    assert.deepEqual(await boardOf(renamable("alice"), cache), ["alice: commits=3 prs=1 reviews=0"]);
+    // alice renames her account to alicia; the PR's commits come from the cache.
+    assert.deepEqual(await boardOf(renamable("alicia"), cache), ["alicia: commits=3 prs=1 reviews=0"]);
+});
+
+test("stored branch commits and reviews are credited to the account's current login", async () => {
+    const renamable = (login: string) => {
+        const who = account(login, 42);
+        const base = fakeClient([], [pull(7, "squash")], { 7: [] });
+        const client: CollectorClient = {
+            ...base,
+            graphql: async <T>(query: string, variables: Record<string, unknown> = {}): Promise<T> => {
+                const result = await base.graphql<T>(query, variables);
+                if (!query.includes("membersWithRole")) return result;
+                // The member list is read fresh every run and names the current login.
+                const org = (result as { organization: Record<string, unknown> }).organization;
+                return {
+                    organization: {
+                        ...org,
+                        membersWithRole: {
+                            nodes: [{ id: who.node_id, login, avatarUrl: "" }],
+                            pageInfo: { hasNextPage: false, endCursor: null },
+                        },
+                    },
+                } as T;
+            },
+            paginateRest: <T>(path: string) => {
+                // A private repository, so reviews are counted from REST.
+                if (path.startsWith("/orgs/TestOrg/repos?")) {
+                    return list<T>([{ full_name: "TestOrg/repo", fork: false, private: true, default_branch: "main" }]);
+                }
+                if (path.startsWith("/repos/TestOrg/repo/branches?")) {
+                    return list<T>([{ name: "main", commit: { sha: "head-1" } }]);
+                }
+                if (path.startsWith("/repos/TestOrg/repo/commits?")) {
+                    return list<T>([authoredBy(commit("w1", login, "work", NOV), who)]);
+                }
+                if (path.startsWith("/repos/TestOrg/repo/pulls/7/reviews?")) {
+                    return list<T>([{ user: who, submitted_at: MERGED }]);
+                }
+                return base.paginateRest<T>(path);
+            },
+        };
+        return client;
+    };
+    const cache = createMemoryCache();
+
+    assert.deepEqual(await boardOf(renamable("bob"), cache), [
+        "alice: commits=0 prs=1 reviews=0",
+        "bob: commits=1 prs=0 reviews=1",
+    ]);
+    // bob renames his account to robert; his commits and review come from the cache.
+    assert.deepEqual(await boardOf(renamable("robert"), cache), [
+        "alice: commits=0 prs=1 reviews=0",
+        "robert: commits=1 prs=0 reviews=1",
+    ]);
+});
