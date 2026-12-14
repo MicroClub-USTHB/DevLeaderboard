@@ -14,6 +14,9 @@
  *   the branch's head SHA, which every new commit or force-push moves.
  * - `contributions`: one user's GraphQL contribution counts for a finished
  *   chunk of the all-time window, whose dates are fixed.
+ *
+ * Every version also starts with the version of the stored shape, so a change
+ * to what the collector stores makes older entries miss instead of being misread.
  */
 export type CacheKind = "pullCommits" | "pullReviews" | "branchCommits" | "contributions";
 

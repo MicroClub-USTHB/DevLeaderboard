@@ -590,6 +590,16 @@ const storedCommit = (commit: CommitRest): CommitRest => ({
         : undefined,
 });
 
+/**
+ * Bumped whenever the stored shape of commits or reviews (`storedCommit`,
+ * `storedUser`, the review entries) changes, so entries written in an older
+ * shape are downloaded again instead of being read with fields missing.
+ */
+const STORED_SHAPE_VERSION = "2";
+
+/** The version a stored commit or review list is kept under: its shape, then GitHub's change signal. */
+const storedVersion = (signal: string): string => `${STORED_SHAPE_VERSION}:${signal}`;
+
 /** A merge commit joins histories; crediting it to the merger is a free point. */
 const isMergeCommit = (commit: CommitRest): boolean => (commit.parents?.length ?? 0) > 1;
 
@@ -774,7 +784,7 @@ const forEachStoredCommit = async (
 ): Promise<void> => {
     const since = context.window.from.toISOString();
     const cacheKey = `${repo.full_name.toLowerCase()}@${branchName}@${since}`;
-    let commits = await context.cache.get<CommitRest[]>("branchCommits", cacheKey, head);
+    let commits = await context.cache.get<CommitRest[]>("branchCommits", cacheKey, storedVersion(head));
     if (commits === undefined) {
         const fetched: CommitRest[] = [];
         const query = new URLSearchParams({ sha: head, since, per_page: "100" });
@@ -789,7 +799,7 @@ const forEachStoredCommit = async (
             context.warnings.push(`Could not read branch "${branchName}" of ${repo.full_name}`);
             return;
         }
-        await context.cache.set("branchCommits", cacheKey, head, fetched);
+        await context.cache.set("branchCommits", cacheKey, storedVersion(head), fetched);
         commits = fetched;
     }
 
@@ -938,7 +948,7 @@ const scanMergedPullCommits = async (
     // A merged PR's commits are frozen, so they are read from GitHub once and
     // then from the cache, for as long as the merge commit is the same.
     const cacheKey = `${plan.repo.full_name.toLowerCase()}#${pull.number}`;
-    let commits = await context.cache.get<CommitRest[]>("pullCommits", cacheKey, mergeSha);
+    let commits = await context.cache.get<CommitRest[]>("pullCommits", cacheKey, storedVersion(mergeSha));
     if (commits === undefined) {
         const fetched: CommitRest[] = [];
         try {
@@ -957,7 +967,7 @@ const scanMergedPullCommits = async (
             );
             return;
         }
-        await context.cache.set("pullCommits", cacheKey, mergeSha, fetched);
+        await context.cache.set("pullCommits", cacheKey, storedVersion(mergeSha), fetched);
         commits = fetched;
     }
 
@@ -1001,7 +1011,7 @@ const readPullReviews = async (
     context: ScanContext,
 ): Promise<ReviewRest[] | undefined> => {
     const cacheKey = `${repo.full_name.toLowerCase()}#${pull.number}`;
-    const cached = await context.cache.get<ReviewRest[]>("pullReviews", cacheKey, pull.updated_at);
+    const cached = await context.cache.get<ReviewRest[]>("pullReviews", cacheKey, storedVersion(pull.updated_at));
     if (cached !== undefined) return cached;
 
     const reviews: ReviewRest[] = [];
@@ -1017,7 +1027,7 @@ const readPullReviews = async (
         return undefined;
     }
 
-    await context.cache.set("pullReviews", cacheKey, pull.updated_at, reviews);
+    await context.cache.set("pullReviews", cacheKey, storedVersion(pull.updated_at), reviews);
     return reviews;
 };
 

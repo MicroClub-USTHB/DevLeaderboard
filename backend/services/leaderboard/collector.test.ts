@@ -247,6 +247,16 @@ test("a merged PR's commits that could not be read are not cached", async () => 
     assert.equal(github.count("/pulls/7/commits"), 2, "the failed read is retried next run");
 });
 
+test("a merged PR's commits stored in an older shape are read from GitHub again", async () => {
+    const cache = createMemoryCache();
+    // The shape stored before entries carried a shape version: the bare merge SHA.
+    await cache.set("pullCommits", "testorg/repo#7", "squash", [commit("o1", "alice", "first", OCT)]);
+    const github = recording(squashScenario());
+
+    assert.equal(await aliceCommits(github.client, cache), 3);
+    assert.equal(github.count("/pulls/7/commits"), 1, "the old entry is not read");
+});
+
 const list = <T>(items: unknown[]): AsyncGenerator<T, void, undefined> =>
     (async function* () {
         for (const item of items) yield item as T;
