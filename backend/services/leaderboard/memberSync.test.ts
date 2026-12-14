@@ -113,6 +113,7 @@ test("the next full refresh writes every row without the mark", async () => {
         find: async () => existing,
         collect: async () => ({
             contributors: [member("u1", "alice", 9), member("u3", "carol", 30)],
+            activity: new Map(),
             warnings: [],
             window: { from: startOfMonthUtc(now), to: now },
             orgCreatedAt: existing.orgCreatedAt,
@@ -120,6 +121,7 @@ test("the next full refresh writes every row without the mark", async () => {
         save: async (value) => {
             saved = value;
         },
+        saveActivity: async () => {},
     });
 
     assert.ok(saved !== undefined);

@@ -6,6 +6,7 @@ import { HttpError } from "../middleware/errorHandler.js";
 import { createCallerBudget } from "../lib/callerBudget.js";
 import { toHeaderValue } from "../lib/headerValue.js";
 import { logger } from "../lib/logger.js";
+import { findContributorActivity } from "../models/contributorActivity.js";
 import {
     findSnapshot,
     findSnapshotSummaries,
@@ -28,7 +29,7 @@ import { syncLeaderboard } from "../services/leaderboard/sync.js";
 import type { SyncResult } from "../services/leaderboard/types.js";
 
 /** GitHub logins: alphanumerics and single inner hyphens, max 39 chars. */
-const ORG_LOGIN_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const GITHUB_LOGIN_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -47,7 +48,16 @@ const orgParams = z.object({
         .trim()
         .min(1, "org is required")
         .max(39, "org must be at most 39 characters")
-        .regex(ORG_LOGIN_PATTERN, "org must be a valid GitHub organization login"),
+        .regex(GITHUB_LOGIN_PATTERN, "org must be a valid GitHub organization login"),
+});
+
+const contributorParams = orgParams.extend({
+    login: z
+        .string()
+        .trim()
+        .min(1, "login is required")
+        .max(39, "login must be at most 39 characters")
+        .regex(GITHUB_LOGIN_PATTERN, "login must be a valid GitHub login"),
 });
 
 /**
@@ -55,14 +65,15 @@ const orgParams = z.object({
  * served: otherwise anyone could spend the quota (and fill Mongo) on any org.
  * An empty LEADERBOARD_ORGS keeps the old behavior and serves every org.
  */
-const parseOrg = (params: unknown): string => {
-    const { org } = orgParams.parse(params);
+const requireTrackedOrg = (org: string): string => {
     const tracked = config.Leaderboard.Orgs;
     if (tracked.length > 0 && !tracked.some((entry) => entry.toLowerCase() === org.toLowerCase())) {
         throw new HttpError(404, "This organization is not tracked by this leaderboard");
     }
     return org;
 };
+
+const parseOrg = (params: unknown): string => requireTrackedOrg(orgParams.parse(params).org);
 
 const dateKey = z
     .string()
@@ -86,6 +97,12 @@ const refreshQuery = z.object({
     from: dateKey.optional(),
     to: dateKey.optional(),
     force: z.enum(["0", "1"]).default("0"),
+});
+
+const activityQuery = z.object({
+    period: z.enum(PERIODS).default("month"),
+    from: dateKey.optional(),
+    to: dateKey.optional(),
 });
 
 interface ParsedRange {
@@ -301,6 +318,119 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
         total: contributors.length,
         count: entries.length,
         entries,
+    });
+};
+
+/**
+ * Recent public activity for one contributor, from MongoDB only. The event set
+ * is written with the snapshot, so a missing or older set means "not collected
+ * yet" rather than an error: the board keeps working while the next refresh
+ * fills it in.
+ *
+ * `all` falls back to the month document because the all-time board is raised
+ * with month rows at read time; those people have no all-time activity doc.
+ */
+export const getContributorActivity = async (req: Request, res: Response): Promise<void> => {
+    const { org, login } = contributorParams.parse(req.params);
+    const trackedOrg = requireTrackedOrg(org);
+    const { period, from, to } = activityQuery.parse(req.query);
+    const { rangeKey } = parseRange(period, from, to);
+
+    // The board itself is the permission to read activity: no snapshot means
+    // the org/period was never collected, and an unknown login is not a member.
+    const requestedSnapshot = await findSnapshot(trackedOrg, period, rangeKey);
+    if (requestedSnapshot === null) {
+        throw new HttpError(404, "No leaderboard snapshot exists for this period yet");
+    }
+
+    let sourcePeriod: Period = period;
+    let sourceRangeKey = rangeKey;
+    let sourceSnapshot = requestedSnapshot;
+    let stored = await findContributorActivity(trackedOrg, sourcePeriod, sourceRangeKey, login);
+
+    // The all-time board is raised with month rows at read time, and its own
+    // activity can be older than the snapshot if one write failed. Whenever the
+    // all-time document cannot describe the current window, prefer the newer
+    // month document; its events are still inside the all-time window.
+    let fallbackSnapshot: LeaderboardSnapshotAttrs | null = null;
+    if (
+        period === "all" &&
+        (stored === null ||
+            stored.generatedAt.getTime() < requestedSnapshot.generatedAt.getTime())
+    ) {
+        fallbackSnapshot = await findSnapshot(trackedOrg, "month", "");
+        if (fallbackSnapshot !== null) {
+            const monthActivity = await findContributorActivity(trackedOrg, "month", "", login);
+            if (
+                monthActivity !== null &&
+                monthActivity.generatedAt.getTime() >= fallbackSnapshot.generatedAt.getTime()
+            ) {
+                sourcePeriod = "month";
+                sourceRangeKey = "";
+                sourceSnapshot = fallbackSnapshot;
+                stored = monthActivity;
+            }
+        }
+    }
+
+    // The month snapshot also decides membership while the all-time board is
+    // still pre-feature: a month-only person is raised onto it at read time
+    // even though they have no activity document yet.
+    const membershipSnapshots = [requestedSnapshot, sourceSnapshot];
+    if (fallbackSnapshot !== null) membershipSnapshots.push(fallbackSnapshot);
+
+    const isOnBoard =
+        membershipSnapshots.some((snapshot) =>
+            snapshot.contributors.some(
+                (contributor) => contributor.login.toLowerCase() === login.toLowerCase(),
+            ),
+        ) ||
+        // Activity documents exist only for final board entries, even when the
+        // person currently has no events.
+        stored !== null;
+
+    if (!isOnBoard) {
+        throw new HttpError(404, "This contributor is not on the leaderboard");
+    }
+
+    // A stored set from an older snapshot must not show events from a previous
+    // window. The snapshot's completion time is the version both share.
+    const available =
+        stored !== null &&
+        stored.generatedAt.getTime() >= sourceSnapshot.generatedAt.getTime();
+
+    const responsePeriod = available && stored !== null ? stored.period : period;
+    const responseRangeKey = available && stored !== null ? stored.rangeKey : rangeKey;
+
+    if (!available || stored === null) {
+        res.status(200).json({
+            org: trackedOrg.toLowerCase(),
+            login: login.toLowerCase(),
+            period: responsePeriod,
+            rangeKey: responseRangeKey,
+            available: false,
+            events: [],
+        });
+        return;
+    }
+
+    const etag = `W/"activity-${stored.generatedAt.getTime()}-${stored.login}-${stored.period}-${stored.rangeKey}"`;
+    res.set("ETag", toHeaderValue(etag));
+    if (req.fresh) {
+        res.status(304).end();
+        return;
+    }
+
+    res.status(200).json({
+        org: trackedOrg.toLowerCase(),
+        login: stored.login,
+        period: stored.period,
+        rangeKey: stored.rangeKey,
+        available: true,
+        generatedAt: stored.generatedAt,
+        windowFrom: stored.windowFrom,
+        windowTo: stored.windowTo,
+        events: stored.events,
     });
 };
 

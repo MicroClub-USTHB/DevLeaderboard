@@ -21,6 +21,8 @@
 | 10 | Docs & cleanup — READMEs, dependency pruning, final live verification | ✅ done |
 | 11 | Completeness — always union repo contributors, private-repo direct counting, token-scope docs | ✅ done |
 | 12 | All-branch/all-repo activity, solved issues, pagination, Premier-League rank zones | ✅ done |
+| 13 | External project allowlist (`LEADERBOARD_EXTRA_REPOS`, `malek-bz09`) | ✅ done |
+| 14 | Contributor activity drawer — public events captured during the scan, Mongo-only API + tests | ✅ done |
 
 ## Original build (Phases 0–7)
 
@@ -275,6 +277,52 @@ this was a scope problem, not an attribution problem.
 
 **Outcome.** Club work hosted in a personal repository can now be counted explicitly. Without the
 allowlist entry the board stays strictly organization-scoped.
+
+### Phase 14 — Contributor activity drawer
+
+**Request.** Tapping a contributor should show their latest activity in the organization (for
+example an issue opened in the MCID project), not only the totals.
+
+**What changed**
+
+- **Capture during the existing scan.** Public commits (default and non-default branches, merged PR
+  commits), pull requests opened/merged/closed, reviews, and issues opened/closed are recorded
+  while the collector already reads those REST pages. Net GitHub requests added: **0**.
+- **Bounded in-memory collector.** Events are deduplicated by commit SHA / PR or issue number /
+  review id, sorted newest first, and capped at **10 per type per person** so all-time scans stay
+  small.
+- **MongoDB persistence.** One `ContributorActivity` document per final board member, keyed by
+  `{ orgLogin, period, rangeKey, login }`, written with the snapshot. A document exists even with
+  zero public events; private repositories never enter it. Custom-range documents share the
+  snapshot's 30-day TTL.
+- **Public API.** `GET /leaderboard/:org/contributors/:login/activity` validates the same
+  period/custom range as the board, answers from Mongo only, returns `available: false` for a
+  snapshot collected before the feature, falls back from `all` to the month document for rows added
+  by the month floor, and supports ETag/`304`. Missing snapshots and non-members are `404`.
+- **Frontend drawer.** Rows, mobile cards and podium entries open an accessible right-side drawer:
+  contributor header with rank/score/metrics, GitHub profile link, type filters, a timeline grouped
+  by day with repository and link per event, and explicit loading/error/empty states. Escape,
+  backdrop click and focus trapping are handled; the board's period/scope/page stay untouched. The
+  GitHub profile link moved from the contributor name into the drawer.
+- **Docs.** Root README and backend README document the endpoint, storage, fallback and public-only
+  policy.
+
+**Verification**
+
+- Backend `typecheck` ✅ · **65/65** tests ✅, including new activity collector (5), collector
+  capture (3) and sync persistence (2) tests: dedupe, per-type cap, ordering, PR/review/issue
+  capture, private-repo exclusion, repeated scan paths, one document per board member, and a
+  failed activity write not failing the snapshot refresh.
+- Frontend `lint` ✅ · `build` ✅.
+- Seeded a local MongoDB with a real-shaped month + all snapshot (10 contributors) and activity for
+  five of them, then ran the real backend and frontend. Headless Chromium: **14/14** checks covering
+  row/card/podium activation, drawer content and links, filters, both empty states,
+  `available: false`, ETag `304`, `all` fallback, invalid login (404), a URL-driven period change
+  closing the drawer, Escape/backdrop/focus behavior, and the 390 px full-width layout.
+- Read path made no GitHub request; the backend ran with `LEADERBOARD_ORGS=` and no usable token.
+
+**Outcome.** A profile shows what the person actually shipped in the selected window without
+spending extra GitHub quota or exposing private repository names.
 
 ## Stack decisions
 

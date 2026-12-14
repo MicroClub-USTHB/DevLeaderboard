@@ -25,8 +25,49 @@ export interface LeaderboardEntry extends RawContributor {
     rank: number;
 }
 
+export const ACTIVITY_TYPES = ["commit", "pull_request", "review", "issue"] as const;
+
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+
+/**
+ * What happened. Kept semantic so the UI does not have to know GitHub's raw
+ * states: a review is "approved" rather than `APPROVED`.
+ */
+export type ActivityAction =
+    | "committed"
+    | "opened"
+    | "merged"
+    | "closed"
+    | "reviewed"
+    | "approved"
+    | "changes_requested";
+
+/**
+ * One recent piece of work, captured from a repository scan. Only public
+ * repositories are recorded: private names and titles must never reach the
+ * public read path.
+ */
+export interface ActivityEvent {
+    type: ActivityType;
+    action: ActivityAction;
+    /** `owner/repo`, for display and a repository link. */
+    repo: string;
+    /** Commit subject, or PR/issue title. */
+    title: string;
+    /** PR/issue number; absent for commits. */
+    number?: number;
+    /** Link to the commit, pull request, review or issue on GitHub. */
+    url: string;
+    occurredAt: Date;
+}
+
 export interface CollectResult {
     contributors: RawContributor[];
+    /**
+     * Recent public events per contributor login (lowercased). Empty when a
+     * person only has GraphQL-counted work the repository scan cannot describe.
+     */
+    activity: Map<string, ActivityEvent[]>;
     warnings: string[];
     /** The full requested window (before yearly chunking). */
     window: TimeWindow;

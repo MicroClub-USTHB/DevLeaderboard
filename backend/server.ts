@@ -5,6 +5,7 @@ import { startDiscordCron, stopDiscordCron } from "./jobs/discordCron.js";
 import { connectDB } from "./infra/db/config/connectionDB.js";
 import { refreshOrgsNow, startRefreshCron, stopRefreshCron } from "./jobs/refreshCron.js";
 import { logger } from "./lib/logger.js";
+import { syncContributorActivityIndexes } from "./models/contributorActivity.js";
 import { migrateLeaderboardSnapshots } from "./models/leaderboardSnapshot.js";
 
 await connectDB();
@@ -13,6 +14,12 @@ const removed = await migrateLeaderboardSnapshots();
 if (removed > 0) {
     logger.info("removed obsolete leaderboard snapshots", { count: removed });
 }
+
+await syncContributorActivityIndexes().catch((error: unknown) => {
+    logger.warn("could not sync contributor activity indexes", {
+        error: error instanceof Error ? error.message : String(error),
+    });
+});
 
 const server = app.listen(config.Port, () => {
     logger.info("server started", { port: config.Port });

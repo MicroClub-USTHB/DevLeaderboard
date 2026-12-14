@@ -137,3 +137,40 @@ html.theme-fading *::after {
         transition: none !important;
     }
 }
+
+/*
+ * Contributor activity drawer: a short slide from the right with a fading
+ * backdrop. The panel stays full-width on phones, so only its entrance moves.
+ */
+@keyframes drawer-backdrop-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes drawer-panel-in {
+    from {
+        transform: translateX(100%);
+    }
+    to {
+        transform: translateX(0);
+    }
+}
+
+.drawer-backdrop {
+    animation: drawer-backdrop-in 180ms ease-out;
+}
+
+.drawer-panel {
+    animation: drawer-panel-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .drawer-backdrop,
+    .drawer-panel {
+        animation: none;
+    }
+}

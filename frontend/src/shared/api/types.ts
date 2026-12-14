@@ -54,6 +54,57 @@ export interface LeaderboardSnapshot {
     entries: LeaderboardEntry[];
 }
 
+export const ACTIVITY_TYPES = ["commit", "pull_request", "review", "issue"] as const;
+
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+
+export type ActivityAction =
+    | "committed"
+    | "opened"
+    | "merged"
+    | "closed"
+    | "reviewed"
+    | "approved"
+    | "changes_requested";
+
+/** One public event in a contributor's recent activity. */
+export interface ContributorActivityEvent {
+    type: ActivityType;
+    action: ActivityAction;
+    /** `owner/repo` on GitHub. */
+    repo: string;
+    /** Commit subject, or PR/issue title. */
+    title: string;
+    number?: number;
+    url: string;
+    occurredAt: string;
+}
+
+interface ContributorActivityBase {
+    org: string;
+    login: string;
+    /** The period the events belong to; may be `month` for an all-time fallback. */
+    period: Period;
+    rangeKey: string;
+}
+
+export interface ContributorActivityCollected extends ContributorActivityBase {
+    available: true;
+    generatedAt: string;
+    windowFrom: string;
+    windowTo: string;
+    /** Newest first. */
+    events: ContributorActivityEvent[];
+}
+
+/** A snapshot exists but its activity details were collected before this feature. */
+export interface ContributorActivityPending extends ContributorActivityBase {
+    available: false;
+    events: [];
+}
+
+export type ContributorActivity = ContributorActivityCollected | ContributorActivityPending;
+
 /** 202 response — the schedule has not produced a snapshot yet. */
 export interface NoSnapshotYet {
     org: string;

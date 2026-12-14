@@ -14,6 +14,8 @@ interface LeaderboardHeroProps {
     offset: number;
     /** The real top three when a search filters the table below. */
     podiumEntries?: LeaderboardEntry[];
+    /** Opens the activity drawer from a podium row. */
+    onSelectContributor?: (entry: LeaderboardEntry) => void;
 }
 
 const PODIUM_SIZE = 3;
@@ -28,6 +30,7 @@ export const LeaderboardHero = ({
     snapshot,
     offset,
     podiumEntries,
+    onSelectContributor,
 }: LeaderboardHeroProps): ReactNode => {
     const podium =
         snapshot !== null && offset === 0
@@ -107,6 +110,11 @@ export const LeaderboardHero = ({
                                     className="flex-1 focus-visible:outline-[#d4ddff]"
                                     avatarClassName="bg-hero-line"
                                     nameClassName="text-sm font-semibold text-white"
+                                    onSelect={
+                                        onSelectContributor !== undefined
+                                            ? () => onSelectContributor(entry)
+                                            : undefined
+                                    }
                                 />
                                 <span className="text-sm font-bold tabular text-[#9cebd1]">
                                     {entry.approximate === true && <ApproximateMark />}

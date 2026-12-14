@@ -1,5 +1,9 @@
 import { config } from "../../config/config.js";
 import {
+    replaceContributorActivity,
+    type ContributorActivityInput,
+} from "../../models/contributorActivity.js";
+import {
     findSnapshot,
     upsertSnapshot,
     type LeaderboardSnapshotAttrs,
@@ -58,6 +62,7 @@ interface SyncOptions {
     /** Injection points for tests; production uses the real collector and store. */
     collect?: CollectFn;
     save?: (snapshot: SnapshotInput) => Promise<void>;
+    saveActivity?: (activity: ContributorActivityInput) => Promise<void>;
     find?: FindFn;
     now?: Date;
     /** Bypass the freshness window for an explicit refresh caller. */
@@ -133,8 +138,9 @@ const runSync = async (
 
     const collect = options.collect ?? collectContributions;
     const save = options.save ?? upsertSnapshot;
+    const saveActivity = options.saveActivity ?? replaceContributorActivity;
 
-    const { contributors, warnings, window, orgCreatedAt } = await collect(
+    const { contributors, activity, warnings, window, orgCreatedAt } = await collect(
         orgLogin,
         period,
         now,
@@ -203,6 +209,31 @@ const runSync = async (
     };
 
     await save(snapshot);
+
+    // Activity details are supplementary: the board must still refresh when
+    // this write fails. The endpoint reports `available: false` until the next
+    // successful run, so a reader never sees another window's events.
+    try {
+        await saveActivity({
+            orgLogin: target.orgLogin,
+            period,
+            rangeKey,
+            generatedAt: completedAt,
+            windowFrom: window.from,
+            windowTo: window.to,
+            contributors: entries.map((entry) => ({
+                login: entry.login,
+                events: activity.get(entry.login.toLowerCase()) ?? [],
+            })),
+        });
+    } catch (error) {
+        logger.warn("could not store contributor activity", {
+            orgLogin: target.orgLogin,
+            period,
+            rangeKey,
+            error: error instanceof Error ? error.message : String(error),
+        });
+    }
 
     logger.debug("leaderboard snapshot written", {
         orgLogin: target.orgLogin,

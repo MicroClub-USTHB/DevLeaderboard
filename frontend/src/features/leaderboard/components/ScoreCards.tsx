@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import type { LeaderboardEntry } from "@/shared/api/types";
 import { cn } from "@/shared/lib/cn";
 import { formatNumber } from "@/shared/lib/format";
@@ -14,6 +15,8 @@ interface ScoreCardsProps {
     total: number;
     /** GitHub login of the signed-in member, highlighted in amber. */
     viewerLogin?: string | null;
+    /** Opens the contributor activity drawer. */
+    onSelect?: (entry: LeaderboardEntry) => void;
 }
 
 const cardZoneClass: Record<RankZone, string> = {
@@ -23,7 +26,12 @@ const cardZoneClass: Record<RankZone, string> = {
 };
 
 /** Mobile counterpart of ScoreTable — stacked cards below the md breakpoint. */
-export const ScoreCards = ({ entries, total, viewerLogin }: ScoreCardsProps): ReactNode => (
+export const ScoreCards = ({
+    entries,
+    total,
+    viewerLogin,
+    onSelect,
+}: ScoreCardsProps): ReactNode => (
     <ul className="space-y-2 md:hidden">
         {entries.map((entry) => {
             const zone = rankZone(entry.rank, total);
@@ -35,10 +43,12 @@ export const ScoreCards = ({ entries, total, viewerLogin }: ScoreCardsProps): Re
             return (
                 <li
                     key={entry.key}
+                    onClick={onSelect !== undefined ? () => onSelect(entry) : undefined}
                     className={cn(
                         "rounded-xl border border-l-2 border-line p-3.5 transition-colors duration-150 active:bg-overlay/60",
                         cardZoneClass[zone],
                         isYou && "border-l-warning bg-warning/10 active:bg-warning/15",
+                        onSelect !== undefined && "cursor-pointer",
                     )}
                 >
                     <div className="flex items-center gap-3">
@@ -53,10 +63,22 @@ export const ScoreCards = ({ entries, total, viewerLogin }: ScoreCardsProps): Re
                             avatarClassName="bg-overlay"
                             nameClassName="text-sm font-medium text-ink"
                             isYou={isYou}
+                            onSelect={
+                                onSelect !== undefined ? () => onSelect(entry) : undefined
+                            }
                         />
-                        <span className="text-sm font-semibold text-ink tabular">
-                            {entry.approximate === true && <ApproximateMark />}
-                            {formatNumber(entry.score)}
+                        <span className="flex items-center gap-1">
+                            <span className="text-sm font-semibold text-ink tabular">
+                                {entry.approximate === true && <ApproximateMark />}
+                                {formatNumber(entry.score)}
+                            </span>
+                            {onSelect !== undefined && (
+                                <ChevronRight
+                                    size={15}
+                                    aria-hidden
+                                    className="text-ink-faint"
+                                />
+                            )}
                         </span>
                     </div>
 

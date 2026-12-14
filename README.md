@@ -69,6 +69,12 @@ The repo contains both halves of the product:
 - **Desktop table and mobile cards** with rank, commits, pull requests, reviews, issues and the
   weighted score. The table is paginated (20 per page, server-side `offset`), and uses
   Premier-League-style zones: the top four rows are green, the bottom three are red.
+- **Recent activity drawer.** Selecting a row, card or podium member opens their latest public work
+  for the selected timeline — commits, pull requests (opened, merged, closed), reviews and issues —
+  newest first with repository names, titles and GitHub links. Type filters keep long lists usable.
+  Events are recorded while the normal repository scan runs, so opening a profile spends **no extra
+  GitHub quota**, and reads stay MongoDB-only. Private repositories are never named: their work is
+  still counted in the totals, and the drawer says so.
 - **Rank movement:** fixed periods show ▲/▼ for the change since the stored baseline (`rankChange`:
   positive up, negative down, `0` unchanged, `null` new). The baseline starts on the first snapshot
   and rotates about every 24 hours. The Dev view also shows movement, ranked only among Dev members;
@@ -204,7 +210,7 @@ backend/
   services/
     leaderboard/         collector → aggregator → sync (single-flight writes, TTL cache)
     github/              typed REST/GraphQL client (timeout, backoff, rate-limit merge)
-  models/                Mongoose schemas (LeaderboardSnapshot + migration)
+  models/                Mongoose schemas (LeaderboardSnapshot, ContributorActivity + migration)
   jobs/                  node-cron scheduler + boot refresh
   middleware/            request logging, error handling
   lib/                   structured JSON logger, bounded-concurrency helper
@@ -236,11 +242,13 @@ frontend/
 2. **Score** — commits, pull requests, reviews and issues are weighted into one number; ties break
    deterministically. Bots and zero-activity members are dropped.
 3. **Cache** — the ranked list is stored per organization, period and range, with `generatedAt`,
-   the organization creation date, and any collector warnings.
+   the organization creation date, and any collector warnings. One bounded activity document per
+   board member stores the recent public events from the same scan (10 per type, newest first).
 4. **Serve** — reads come from MongoDB only. `GET /leaderboard/:org` supports `limit`/`offset`
    pagination and sends a weak ETag derived from the snapshot, so repeat views answer
    `304 Not Modified` and reuse the cached body. A missing snapshot is a `202` with a message, not
-   an error.
+   an error. `GET /leaderboard/:org/contributors/:login/activity` serves the drawer from the same
+   snapshot window, with its own ETag.
 
 ## API overview
 
@@ -250,6 +258,7 @@ All responses are JSON; errors use `{ "error": "..." }`.
 |---|---|---|
 | `GET` | `/leaderboard/:org` | Snapshot from Mongo (never hits GitHub). `?period=month\|all\|custom&limit=1..100&offset=0..&q=login`, plus `from`/`to` for `custom`. `q` is a case-insensitive username substring filter. Entries may carry `rankChange`. Supports ETag/304 |
 | `GET` | `/leaderboard/:org/meta` | Score weights, organization creation date, snapshot freshness |
+| `GET` | `/leaderboard/:org/contributors/:login/activity` | Recent public events for one contributor in a period (MongoDB only, ETag/304). `available: false` when an older snapshot has no stored events |
 | `POST` | `/leaderboard/:org/refresh` | Trigger a refresh (spends GitHub quota). `?period=…`, `from`/`to` for custom, `force=1` to bypass the cache |
 | `GET` | `/health` | `{ "status": "ok" }` |
 

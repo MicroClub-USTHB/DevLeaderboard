@@ -2,7 +2,14 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Inbox, RefreshCw, Search } from "lucide-react";
 import { ApiError } from "@/shared/api/client";
-import { hasSnapshot, PERIODS, SCOPES, type Period, type Scope } from "@/shared/api/types";
+import {
+    hasSnapshot,
+    PERIODS,
+    SCOPES,
+    type LeaderboardEntry,
+    type Period,
+    type Scope,
+} from "@/shared/api/types";
 import { defaultCustomRange, validateRange, type DateRange } from "@/shared/lib/dates";
 import { formatDate, formatRelativeTime } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/Button";
@@ -19,6 +26,7 @@ import {
 import { useFullLeaderboard, useLeaderboard } from "../api";
 import { useLinkStatus } from "@/features/link/api";
 import { LinkGithubPanel } from "@/features/link/components/LinkGithubPanel";
+import { ContributorActivityDrawer } from "../components/ContributorActivityDrawer";
 import { LeaderboardHero } from "../components/LeaderboardHero";
 import { Pagination } from "../components/Pagination";
 import { ScopeSelector } from "../components/ScopeSelector";
@@ -68,6 +76,28 @@ export const LeaderboardPage = (): ReactNode => {
     const rawQuery = searchParams.get("q") ?? "";
     const [queryInput, setQueryInput] = useState(rawQuery);
     const [syncedQuery, setSyncedQuery] = useState(rawQuery);
+    // The contributor whose activity drawer is open, if any. Selecting a row
+    // keeps the board's page, period and scope untouched behind the panel.
+    const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
+    const closeActivity = (): void => setSelectedEntry(null);
+
+    // The drawer belongs to one board view. User actions close it explicitly,
+    // and this guard also covers browser back/forward or an edited URL: the
+    // activity endpoint is period-windowed, so it must never outlive its view.
+    const activityContext = [
+        org,
+        searchParams.get("period") ?? "",
+        searchParams.get("scope") ?? "",
+        searchParams.get("page") ?? "",
+        searchParams.get("view") ?? "",
+        searchParams.get("from") ?? "",
+        searchParams.get("to") ?? "",
+    ].join("|");
+    const [syncedActivityContext, setSyncedActivityContext] = useState(activityContext);
+    if (activityContext !== syncedActivityContext) {
+        setSyncedActivityContext(activityContext);
+        setSelectedEntry(null);
+    }
 
     // The URL stays the source of truth so a search is shareable. Typing is
     // debounced before it becomes a URL change (and a new API request). When
@@ -182,6 +212,9 @@ export const LeaderboardPage = (): ReactNode => {
     };
 
     const changeTimeline = (selection: TimelineSelection): void => {
+        // Activity is scoped to the snapshot window; close so it cannot show a
+        // previous period's events.
+        closeActivity();
         const params = new URLSearchParams(searchParams);
         params.set("period", selection.period);
         params.delete("page");
@@ -203,6 +236,7 @@ export const LeaderboardPage = (): ReactNode => {
     };
 
     const changeScope = (next: Scope): void => {
+        closeActivity();
         const params = new URLSearchParams(searchParams);
         if (next === DEFAULT_SCOPE) params.delete("scope");
         else params.set("scope", next);
@@ -215,6 +249,7 @@ export const LeaderboardPage = (): ReactNode => {
     const changeViewMode = (next: ViewMode): void => {
         if (next === viewMode) return;
 
+        closeActivity();
         const params = new URLSearchParams(searchParams);
         if (next === DEFAULT_VIEW_MODE) params.delete("view");
         else params.set("view", next);
@@ -226,6 +261,7 @@ export const LeaderboardPage = (): ReactNode => {
     };
 
     const goToPage = (next: number): void => {
+        closeActivity();
         const params = new URLSearchParams(searchParams);
         if (next <= 1) params.delete("page");
         else params.set("page", String(next));
@@ -290,6 +326,7 @@ export const LeaderboardPage = (): ReactNode => {
                 snapshot={snapshot}
                 offset={offset}
                 podiumEntries={podiumEntries}
+                onSelectContributor={setSelectedEntry}
             />
 
             {/* Toolbar: who the board counts, and the time window */}
@@ -437,11 +474,13 @@ export const LeaderboardPage = (): ReactNode => {
                                 entries={displayEntries}
                                 total={snapshot.boardTotal}
                                 viewerLogin={viewerLogin}
+                                onSelect={setSelectedEntry}
                             />
                             <ScoreCards
                                 entries={displayEntries}
                                 total={snapshot.boardTotal}
                                 viewerLogin={viewerLogin}
+                                onSelect={setSelectedEntry}
                             />
                             <Pagination
                                 page={page}
@@ -467,6 +506,16 @@ export const LeaderboardPage = (): ReactNode => {
                 <ErrorState title="Something went wrong" description="Please try again." />
             )}
 
+            {selectedEntry !== null && (
+                <ContributorActivityDrawer
+                    org={org}
+                    entry={selectedEntry}
+                    period={period}
+                    from={period === "custom" ? (rangeFrom ?? undefined) : undefined}
+                    to={period === "custom" ? (rangeTo ?? undefined) : undefined}
+                    onClose={closeActivity}
+                />
+            )}
         </div>
     );
 };

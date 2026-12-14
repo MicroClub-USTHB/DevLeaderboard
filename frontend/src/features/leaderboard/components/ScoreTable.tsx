@@ -14,6 +14,8 @@ interface ScoreTableProps {
     total: number;
     /** GitHub login of the signed-in member, highlighted in amber. */
     viewerLogin?: string | null;
+    /** Opens the contributor activity drawer. */
+    onSelect?: (entry: LeaderboardEntry) => void;
 }
 
 const HEADERS = ["Rank", "Contributor", "Commits", "PRs", "Reviews", "Issues", "Score"] as const;
@@ -27,7 +29,12 @@ const rowZoneClass: Record<RankZone, string> = {
 };
 
 /** Desktop leaderboard. `table-fixed` + right-aligned numerics keep columns stable. */
-export const ScoreTable = ({ entries, total, viewerLogin }: ScoreTableProps): ReactNode => (
+export const ScoreTable = ({
+    entries,
+    total,
+    viewerLogin,
+    onSelect,
+}: ScoreTableProps): ReactNode => (
     <div className="hidden overflow-hidden rounded-[0.9rem] border border-line bg-surface md:block">
         <table className="w-full table-fixed border-collapse">
             <thead>
@@ -59,10 +66,13 @@ export const ScoreTable = ({ entries, total, viewerLogin }: ScoreTableProps): Re
                     return (
                         <tr
                             key={entry.key}
+                            onClick={onSelect !== undefined ? () => onSelect(entry) : undefined}
+                            title={onSelect !== undefined ? "View recent activity" : undefined}
                             className={cn(
                                 "border-b border-l-2 border-line/60 transition-colors duration-150 last:border-b-0",
                                 rowZoneClass[zone],
                                 isYou && "border-l-warning bg-warning/10 hover:bg-warning/15",
+                                onSelect !== undefined && "cursor-pointer",
                             )}
                         >
                             <td className="px-4 py-3">
@@ -79,6 +89,9 @@ export const ScoreTable = ({ entries, total, viewerLogin }: ScoreTableProps): Re
                                     avatarClassName="bg-overlay"
                                     nameClassName="text-sm font-medium text-ink"
                                     isYou={isYou}
+                                    onSelect={
+                                        onSelect !== undefined ? () => onSelect(entry) : undefined
+                                    }
                                 />
                             </td>
                             <td className={`${cellClass} text-right`}>

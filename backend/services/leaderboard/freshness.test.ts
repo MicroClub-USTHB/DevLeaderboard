@@ -46,6 +46,7 @@ const target = (overrides: Partial<Target> = {}): Target => ({
 
 const collectResult = (now: Date) => ({
     contributors: [],
+    activity: new Map(),
     warnings: [],
     window: { from: startOfMonthUtc(now), to: now },
     orgCreatedAt: new Date("2020-01-01T00:00:00.000Z"),
@@ -130,6 +131,7 @@ test("a non-forced sync skips collection and records completion time", async () 
         save: async (value) => {
             saved = value;
         },
+        saveActivity: async () => {},
     });
     assert.equal(result.skipped, true);
     assert.equal(collectCalls, 0);
@@ -141,6 +143,7 @@ test("a non-forced sync skips collection and records completion time", async () 
         save: async (value) => {
             saved = value;
         },
+        saveActivity: async () => {},
     });
     assert.equal(built.skipped, false);
     assert.ok(saved !== undefined);
@@ -172,6 +175,7 @@ test("a forced run never joins a non-forced run", async () => {
             return collectResult(NOW);
         },
         save: async () => {},
+        saveActivity: async () => {},
     });
     await nextTurn();
     assert.equal(normalStarts, 1);
@@ -186,6 +190,7 @@ test("a forced run never joins a non-forced run", async () => {
             return collectResult(NOW);
         },
         save: async () => {},
+        saveActivity: async () => {},
     });
     await nextTurn();
     assert.equal(forcedStarts, 1);
@@ -207,6 +212,7 @@ test("a non-forced caller may join an in-flight forced run", async () => {
         now: NOW,
         find: async () => snapshot({ generatedAt: MONTH_AGO, windowTo: MONTH_AGO }),
         save: async () => {},
+        saveActivity: async () => {},
     };
     const forced = syncLeaderboard("TestOrg", "month", {
         ...options,

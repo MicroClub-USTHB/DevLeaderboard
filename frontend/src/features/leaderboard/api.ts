@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { request } from "@/shared/api/client";
 import {
     hasSnapshot,
+    type ContributorActivity,
     type LeaderboardMeta,
     type LeaderboardResult,
     type LeaderboardSnapshot,
@@ -162,5 +163,54 @@ export const useLeaderboardMeta = (org: string) =>
         queryKey: ["leaderboard-meta", org.toLowerCase()],
         queryFn: () => request<LeaderboardMeta>(`/leaderboard/${encodeURIComponent(org)}/meta`),
         staleTime: 30_000,
+        retry: shouldRetry,
+    });
+
+export interface ContributorActivityParams {
+    org: string;
+    login: string;
+    period: Period;
+    /** Only meaningful for `period: "custom"`. */
+    from?: string;
+    to?: string;
+}
+
+const activityRangeKey = (params: ContributorActivityParams): string =>
+    params.period === "custom" && params.from !== undefined && params.to !== undefined
+        ? `${params.from}_${params.to}`
+        : "";
+
+const buildActivityQuery = (params: ContributorActivityParams): string => {
+    const query = new URLSearchParams({ period: params.period });
+    if (params.period === "custom" && params.from !== undefined && params.to !== undefined) {
+        query.set("from", params.from);
+        query.set("to", params.to);
+    }
+    return query.toString();
+};
+
+/**
+ * Recent public activity for one contributor in the selected window. Served
+ * from MongoDB with the snapshot, so opening a drawer spends no GitHub quota.
+ */
+export const useContributorActivity = (
+    params: ContributorActivityParams,
+    enabled = true,
+) =>
+    useQuery<ContributorActivity>({
+        queryKey: [
+            "leaderboard-activity",
+            params.org.toLowerCase(),
+            params.login.toLowerCase(),
+            params.period,
+            activityRangeKey(params),
+        ],
+        enabled: enabled && params.login.length > 0,
+        queryFn: () =>
+            request<ContributorActivity>(
+                `/leaderboard/${encodeURIComponent(params.org)}/contributors/${encodeURIComponent(params.login)}/activity?${buildActivityQuery(params)}`,
+                { etag: true },
+            ),
+        staleTime: 60_000,
         retry: shouldRetry,
     });

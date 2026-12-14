@@ -178,6 +178,17 @@ without a baseline). On `scope=dev` movement is computed at read time against th
 the current Dev members (re-ranked 1..n among them); `custom` ranges omit it. The raw baseline is
 never sent to clients.
 
+Each snapshot write also stores one `ContributorActivity` document per final board member, keyed by
+`{ orgLogin, period, rangeKey, login }`: the latest public commits, pull requests, reviews and issues
+seen by the same repository scan (**10 per type**, deduplicated, newest first). The scan already has
+these REST responses in hand, so activity capture adds **zero GitHub requests**. A document exists
+even when a person has no public events, which lets the API distinguish "nothing public to show"
+from "collected before this feature". Private repositories are skipped entirely: their work stays in
+the counts, but names and titles never reach the public read path. Activity writes are
+supplementary — if one fails, the snapshot still refreshes and the endpoint answers
+`available: false` until the next run. Custom-range activity documents expire with their snapshot
+(30-day TTL). A person who leaves the board loses their old documents on the next write.
+
 ---
 
 ## API reference
@@ -188,6 +199,7 @@ All responses are JSON. Errors use `{ "error": "..." }`. There is no authenticat
 |---|---|---|
 | `GET` | `/leaderboard/:org` | Snapshot from Mongo, or `304` with a matching ETag |
 | `GET` | `/leaderboard/:org/meta` | Weights, organization creation date, snapshot freshness |
+| `GET` | `/leaderboard/:org/contributors/:login/activity` | Recent public events for one board member, from Mongo |
 | `POST` | `/leaderboard/:org/refresh` | Refresh one period, or `month` + `all` when `period` is omitted |
 | `GET` | `/health` | `{ "status": "ok" }` |
 
@@ -251,6 +263,47 @@ computed from the numbers shown, like every other row.
   ]
 }
 ```
+
+### `GET /leaderboard/:org/contributors/:login/activity`
+
+Recent public work for one contributor in the board's current window. Reads MongoDB only and never
+calls GitHub. Query params:
+
+- `period` — `month` (default) \| `all` \| `custom`
+- `from`, `to` — required for `custom`; same validation as the leaderboard
+
+```jsonc
+// 200
+{
+  "org": "microclub-usthb",
+  "login": "ademboukabes",
+  "period": "month",
+  "rangeKey": "",
+  "available": true,
+  "generatedAt": "2026-11-22T17:21:14.693Z",
+  "windowFrom": "2026-11-01T00:00:00.000Z",
+  "windowTo": "2026-11-22T17:21:14.693Z",
+  "events": [
+    { "type": "pull_request", "action": "merged", "repo": "MicroClub-USTHB/MCID",
+      "title": "fix: refresh expired tokens", "number": 140,
+      "url": "https://github.com/MicroClub-USTHB/MCID/pull/140",
+      "occurredAt": "2026-11-21T10:12:00.000Z" }
+  ]
+}
+```
+
+Events are newest first. `type` is `commit | pull_request | review | issue`; `action` is
+`committed | opened | merged | closed | reviewed | approved | changes_requested`. Each type is
+capped at 10 events per person, so a busy committer cannot bury a rare issue.
+
+- **`available: false`** (`200`, empty `events`) when the stored snapshot predates activity capture
+  or its activity write failed. The next refresh fills it in; this is not an error.
+- **`all` fallback:** when the person has no all-time activity document (the all-time board is
+  raised with month rows at read time), the stored month document is returned. `period` in the
+  response is then `month`.
+- **`404`** when the period/range has no snapshot yet, or the login is not on that board.
+- **`ETag` / `304`:** derived from the activity document's snapshot. Send it back as
+  `If-None-Match`.
 
 ### `POST /leaderboard/:org/refresh`
 
@@ -348,7 +401,7 @@ backend/
   services/
     leaderboard/   collector → aggregator → sync (single-flight writes, TTL cache)
     github/        typed REST/GraphQL client (timeout, backoff, rate-limit merge)
-  models/        Mongoose schema (LeaderboardSnapshot) + migration
+  models/        Mongoose schemas (LeaderboardSnapshot, ContributorActivity) + migration
   jobs/          node-cron scheduler + boot refresh
   middleware/    request logging, error handling
   lib/           structured JSON logger, bounded-concurrency helper
@@ -388,7 +441,11 @@ Key decisions:
 - **Private repositories:** listed when the token can see them. Commits are always counted by the
   direct scan. With `read:user`, GraphQL also supplies PR, review and issue totals and the scan adds
   only the extras; without it (fine-grained tokens), the full all-branch scan supplies every metric,
-  so private work is still ranked instead of silently disappearing.
+  so private work is still ranked instead of silently disappearing. Activity details are **never**
+  captured from a private repository, so the public drawer cannot leak its name or titles.
+- **Bounded activity:** the scan records recent public events in memory (deduplicated by commit
+  SHA / PR or issue number / review id) and `sync` writes one document per board member. Keeping
+  the latest 10 per type bounds storage for all-time scans while preserving the newest work.
 - **External projects:** repositories named in `LEADERBOARD_EXTRA_REPOS` are resolved through
   GraphQL and marked `external`. They are scanned only after every organization repository, so the
   complete org commit set can suppress duplicate SHAs. Their activity is always merged from the

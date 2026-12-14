@@ -3,6 +3,7 @@ import { githubClient } from "../github/githubClient.js";
 import { drain, paginateGraphql } from "../github/pagination.js";
 import type { GraphqlPage } from "../github/types.js";
 import { mapWithConcurrency } from "../../lib/concurrency.js";
+import { createActivityCollector, type ActivityCollector } from "./activity.js";
 import { isBotLogin } from "./aggregator.js";
 import {
     resolveWindow,
@@ -11,7 +12,12 @@ import {
     type Period,
     type TimeWindow,
 } from "./periods.js";
-import type { CollectResult, RawContributor } from "./types.js";
+import type {
+    ActivityAction,
+    ActivityEvent,
+    CollectResult,
+    RawContributor,
+} from "./types.js";
 
 /** Users per GraphQL request. Keeps query complexity (and cost) predictable. */
 const BATCH_SIZE = 10;
@@ -504,6 +510,8 @@ interface CommitRest {
     committer: RestUser | null;
     /** Merge commits have more than one parent and are not authored work. */
     parents?: { sha: string }[];
+    /** Canonical GitHub link; the API omits it only in old cached fixtures. */
+    html_url?: string;
     /** Commit metadata; branch scans filter by date server-side instead. */
     commit?: {
         message?: string;
@@ -515,6 +523,8 @@ interface CommitRest {
 interface PullRest {
     number: number;
     user: RestUser | null;
+    title?: string;
+    html_url?: string;
     created_at: string;
     updated_at: string;
     closed_at: string | null;
@@ -524,13 +534,18 @@ interface PullRest {
 }
 
 interface ReviewRest {
+    id?: number;
     user: RestUser | null;
+    state?: string;
+    html_url?: string;
     submitted_at: string | null;
 }
 
 interface IssueRest {
     number: number;
     user: RestUser | null;
+    title?: string;
+    html_url?: string;
     created_at: string;
     updated_at: string;
     closed_at: string | null;
@@ -601,6 +616,8 @@ interface ScanResult {
     externalFull: Map<string, ActivityCounts>;
     /** Patches that remove a credit already given to a squash commit. */
     commitDeductions: Map<string, ActivityCounts>;
+    /** Bounded recent public events per contributor login. */
+    activity: Map<string, ActivityEvent[]>;
 }
 
 interface ScanContext {
@@ -627,6 +644,8 @@ interface ScanContext {
     seenExtraIssues: Set<string>;
     /** Credits to remove for squash commits already counted from the branch scan. */
     commitDeductions: Map<string, ActivityCounts>;
+    /** Recent public work for the activity drawer; private repos never enter it. */
+    activity: ActivityCollector;
     privateContributionsVisible: boolean;
 }
 
@@ -669,6 +688,79 @@ const recordUser = (context: ScanContext, user: UserNode): void => {
     if (!context.users.has(key)) context.users.set(key, user);
 };
 
+/** Long titles make the drawer unreadable and the stored document large. */
+const ACTIVITY_TITLE_MAX = 160;
+
+const activityTitle = (value: string | undefined, fallback: string): string => {
+    const text = (value ?? "").replace(/\s+/g, " ").trim();
+    if (text.length === 0) return fallback;
+    return text.length > ACTIVITY_TITLE_MAX
+        ? `${text.slice(0, ACTIVITY_TITLE_MAX - 1)}…`
+        : text;
+};
+
+/**
+ * Private repository names and titles must not reach the public API. Their
+ * work still counts in the score, but the drawer simply has nothing to show.
+ */
+const recordActivity = (
+    context: ScanContext,
+    repo: RepoRest,
+    user: UserNode | undefined,
+    dedupeKey: string,
+    event: ActivityEvent,
+): void => {
+    if (repo.private) return;
+    if (user === undefined) return;
+    context.activity.record(user.login, dedupeKey, event);
+};
+
+const commitActivityDate = (commit: CommitRest): Date | null => {
+    const value = commit.commit?.author?.date ?? commit.commit?.committer?.date;
+    if (value === undefined || value.length === 0) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const recordCommitActivity = (
+    context: ScanContext,
+    repo: RepoRest,
+    commit: CommitRest,
+): void => {
+    const occurredAt = commitActivityDate(commit);
+    if (occurredAt === null) return;
+    if (
+        occurredAt.getTime() < context.window.from.getTime() ||
+        occurredAt.getTime() > context.window.to.getTime()
+    ) {
+        return;
+    }
+
+    const user = commitUser(commit);
+    const subject = commit.commit?.message?.split("\n", 1)[0];
+    // A SHA can be reachable from a fork and its upstream: one act, one event.
+    recordActivity(context, repo, user, `commit:${commit.sha}`, {
+        type: "commit",
+        action: "committed",
+        repo: repo.full_name,
+        title: activityTitle(subject, commit.sha.slice(0, 7)),
+        url: commit.html_url ?? `https://github.com/${repo.full_name}/commit/${commit.sha}`,
+        occurredAt,
+    });
+};
+
+const reviewAction = (state: string | undefined): ActivityAction => {
+    if (state === "APPROVED") return "approved";
+    if (state === "CHANGES_REQUESTED") return "changes_requested";
+    return "reviewed";
+};
+
+const pullUrl = (repo: RepoRest, pull: PullRest): string =>
+    pull.html_url ?? `https://github.com/${repo.full_name}/pull/${pull.number}`;
+
+const issueUrl = (repo: RepoRest, issue: IssueRest): string =>
+    issue.html_url ?? `https://github.com/${repo.full_name}/issues/${issue.number}`;
+
 const listBranches = async (repo: RepoRest, context: ScanContext): Promise<BranchRest[]> => {
     const path = `/repos/${repo.full_name}/branches?per_page=100`;
     try {
@@ -699,6 +791,7 @@ const forEachCommit = async (
         for await (const commit of context.client.paginateRest<CommitRest>(
             `/repos/${repo.full_name}/commits?${query.toString()}`,
         )) {
+            recordCommitActivity(context, repo, commit);
             visit(commit);
         }
     } catch (error) {
@@ -788,6 +881,10 @@ const creditCommit = (plan: RepoPlan, context: ScanContext, commit: CommitRest):
     const { repo, extra, full } = plan;
     const external = repo.external === true;
     if (!external) context.orgCommits.add(commit.sha);
+
+    // A squash/rebase keeps the original commits only behind the PR. Record
+    // them even when their SHA was already credited, so the drawer has detail.
+    recordCommitActivity(context, repo, commit);
 
     const user = commitUser(commit);
     if (user !== undefined) recordUser(context, user);
@@ -907,6 +1004,38 @@ const scanPullRequests = async (plan: RepoPlan, context: ScanContext): Promise<v
                 (mergedAt !== null && mergedAt >= from && mergedAt <= to);
             const pullKey = `${repo.full_name}#${pull.number}`;
 
+            if (author !== undefined) {
+                const detail = {
+                    type: "pull_request" as const,
+                    repo: repo.full_name,
+                    title: activityTitle(pull.title, `#${pull.number}`),
+                    number: pull.number,
+                    url: pullUrl(repo, pull),
+                };
+
+                if (createdInWindow) {
+                    recordActivity(context, repo, author, `pull:${pullKey}:opened`, {
+                        ...detail,
+                        action: "opened",
+                        occurredAt: new Date(createdAt),
+                    });
+                }
+
+                if (mergedAt !== null && mergedAt >= from && mergedAt <= to) {
+                    recordActivity(context, repo, author, `pull:${pullKey}:merged`, {
+                        ...detail,
+                        action: "merged",
+                        occurredAt: new Date(mergedAt),
+                    });
+                } else if (closedAt !== null && closedAt >= from && closedAt <= to) {
+                    recordActivity(context, repo, author, `pull:${pullKey}:closed`, {
+                        ...detail,
+                        action: "closed",
+                        occurredAt: new Date(closedAt),
+                    });
+                }
+            }
+
             if (
                 full !== null &&
                 (createdInWindow || closedInWindow) &&
@@ -938,12 +1067,29 @@ const scanPullRequests = async (plan: RepoPlan, context: ScanContext): Promise<v
                 )) {
                     if (review.submitted_at === null) continue;
                     const submittedAt = timeOf(review.submitted_at);
+                    if (Number.isNaN(submittedAt)) continue;
                     if (submittedAt < from || submittedAt > to) continue;
 
                     const reviewer = toRestUser(review.user);
                     if (reviewer === undefined) continue;
                     recordUser(context, reviewer);
                     reviewers.set(reviewer.login.toLowerCase(), reviewer);
+
+                    recordActivity(
+                        context,
+                        repo,
+                        reviewer,
+                        `review:${repo.full_name}#${pull.number}:${reviewer.login.toLowerCase()}:${review.id ?? review.submitted_at}`,
+                        {
+                            type: "review",
+                            action: reviewAction(review.state),
+                            repo: repo.full_name,
+                            title: activityTitle(pull.title, `#${pull.number}`),
+                            number: pull.number,
+                            url: review.html_url ?? pullUrl(repo, pull),
+                            occurredAt: new Date(submittedAt),
+                        },
+                    );
                 }
             } catch (error) {
                 if (!isSkippableRepoError(error)) throw error;
@@ -1007,6 +1153,29 @@ const scanIssues = async (plan: RepoPlan, context: ScanContext): Promise<void> =
             const issueKey = `${repo.full_name}#${issue.number}`;
             const openerLogin = opener?.login.toLowerCase();
             const closerLogin = closer?.login.toLowerCase();
+            const detail = {
+                type: "issue" as const,
+                repo: repo.full_name,
+                title: activityTitle(issue.title, `#${issue.number}`),
+                number: issue.number,
+                url: issueUrl(repo, issue),
+            };
+
+            if (createdInWindow && opener !== undefined) {
+                recordActivity(context, repo, opener, `issue:${issueKey}:opened`, {
+                    ...detail,
+                    action: "opened",
+                    occurredAt: new Date(createdAt),
+                });
+            }
+
+            if (closedInWindow && closer !== undefined && closedAt !== null) {
+                recordActivity(context, repo, closer, `issue:${issueKey}:closed`, {
+                    ...detail,
+                    action: "closed",
+                    occurredAt: new Date(closedAt),
+                });
+            }
 
             if (full !== null) {
                 if (createdInWindow && opener !== undefined && openerLogin !== undefined) {
@@ -1086,6 +1255,7 @@ const scanRepos = async (
         seenFullIssues: new Set(),
         seenExtraIssues: new Set(),
         commitDeductions: new Map(),
+        activity: createActivityCollector(),
         privateContributionsVisible,
     };
 
@@ -1125,6 +1295,7 @@ const scanRepos = async (
         privateFull: context.privateFull,
         externalFull: context.externalFull,
         commitDeductions: context.commitDeductions,
+        activity: context.activity.finish(),
     };
 };
 
@@ -1382,6 +1553,7 @@ export const collectContributions = async (
 
     return {
         contributors,
+        activity: scan.activity,
         warnings,
         window,
         orgCreatedAt: org.createdAt,
