@@ -198,7 +198,9 @@ Stored commits and reviews name each account by the login it had when they were 
 board is built, their counts move to the login that the collection's fresh data (the org's members,
 PRs, issues, and anything just downloaded) gives the same GitHub account, so a renamed user is not
 split across two logins.
-Entries expire after 7 days (a TTL index), so everything is read from GitHub again at least weekly,
+Entries expire between 4 and 7 days after they are stored (a TTL index; each entry's expiry is spread
+at random, so the entries one cold collection stores do not all expire in the same later collection).
+Everything is therefore read from GitHub again at least weekly,
 which covers deleted repositories, rewritten history and late changes to past contributions. A cache
 that cannot be read or written never fails a collection: it then reads GitHub as it would without
 the cache.

@@ -9,6 +9,15 @@ import type { CacheKind, CollectorCache } from "../services/leaderboard/collecto
  */
 export const GITHUB_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 
+/**
+ * Each entry's `storedAt` is set back by a random amount up to this, so it
+ * expires between 4 and 7 days after it was written. Without it, every entry a
+ * cold refresh writes would expire together a week later and the refresh after
+ * that would download everything again. All-time refreshes once a day, so the
+ * spread covers several of them.
+ */
+const EXPIRY_SPREAD_MS = 3 * 24 * 60 * 60_000;
+
 /** A broken cache must not flood the logs: one warning per window at most. */
 const WARNING_INTERVAL_MS = 60_000;
 
@@ -17,6 +26,7 @@ interface GitHubCacheEntry {
     key: string;
     version: string;
     value: unknown;
+    /** When the entry was written, set back by up to `EXPIRY_SPREAD_MS`; its age is counted from here. */
     storedAt: Date;
 }
 
@@ -67,7 +77,7 @@ export const mongoCollectorCache: CollectorCache = {
         try {
             await GitHubCacheModel.updateOne(
                 { kind, key },
-                { $set: { version, value, storedAt: new Date() } },
+                { $set: { version, value, storedAt: new Date(Date.now() - Math.random() * EXPIRY_SPREAD_MS) } },
                 { upsert: true },
             );
         } catch (error) {
