@@ -658,7 +658,10 @@ interface ScanContext {
     /** GitHub data kept from earlier refreshes; see `collectorCache.ts`. */
     cache: CollectorCache;
     window: TimeWindow;
-    /** True for month and all-time: the window ends at the time of the refresh. */
+    /**
+     * True when the window ends at the time of the refresh: month, all-time,
+     * and a custom range that ends today (it is cut off at the current time).
+     */
     windowEndsNow: boolean;
     warnings: string[];
     users: Map<string, UserNode>;

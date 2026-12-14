@@ -189,8 +189,8 @@ already returns, and is read from GitHub again only when that version changes:
 |---|---|---|
 | A merged PR's commits | the merge commit SHA | frozen once the PR is merged |
 | A PR's reviews (all of them) | the PR's `updated_at` | every new review moves it |
-| A branch's commits since the window start (`month`, `all`) | the branch's head SHA | every new commit or force-push moves it |
-| A user's GraphQL counts for a finished yearly chunk of `all` | fixed | the chunk ended more than a day ago |
+| A branch's commits since the window start (windows that end now) | the branch's head SHA | every new commit or force-push moves it |
+| A user's GraphQL counts for a finished yearly chunk (windows that end now) | fixed | the chunk ended more than a day ago |
 
 Only raw data is stored, never counts: every collection still rebuilds the board from scratch, so
 deduplication, squash/rebase handling and the period filters work exactly as without the cache.
@@ -201,7 +201,13 @@ split across two logins.
 Entries expire after 7 days (a TTL index), so everything is read from GitHub again at least weekly,
 which covers deleted repositories, rewritten history and late changes to past contributions. A cache
 that cannot be read or written never fails a collection: it then reads GitHub as it would without
-the cache. Custom ranges read branches and contributions from GitHub as before.
+the cache.
+
+The last two rows apply to windows that end at the time of the collection: `month`, `all`, and
+a custom range that ends today, which is cut off at the current time. A custom range that ended
+before today reads branches and contributions from GitHub as before. The PR caches apply to every
+period. Each version also starts with the version of the stored shape, so a change to what is stored
+makes older entries miss.
 
 ---
 
