@@ -17,7 +17,7 @@ The README's ["How it works"](README.md#how-it-works) explains what counts and h
 1. **Claim an issue.** Pick an issue, or open one for anything bigger than a typo. Comment your plan on it before you start, so two people don't build the same thing. Work on one issue at a time.
 2. **Branch from `main`.** Name the branch `type/<issue>-<slug>`, for example `fix/14-all-time-below-month`. Fork the repo if you can't push to it. Keep each pull request to one change.
 3. **Set up.** The README's [Quick start](README.md#quick-start) covers the backend, the frontend and the GitHub credentials.
-4. **Run the checks before pushing.** CI runs these, except the backend tests:
+4. **Run the checks before pushing.** CI runs the same checks, except the backend tests (`npm test`):
 
    ```bash
    cd backend && npm ci && npm run typecheck && npm test
