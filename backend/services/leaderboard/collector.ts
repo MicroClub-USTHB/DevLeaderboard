@@ -1528,28 +1528,13 @@ export const collectContributions = async (
     const window = resolveWindow(period, now, { orgCreatedAt: org.createdAt, customRange });
     const chunks = splitWindow(window);
 
-    // 2. Read every visible repository once. This discovers contributors that
-    //    the member/contributor lists miss and collects the activity GraphQL
-    //    cannot express: non-default branches, late-closed PRs and solved issues.
-    const privateVisible = await privateContributionsAreVisible(client);
-    const windowEndsNow = window.to.getTime() >= now.getTime();
-    const scan = await scanRepos(
-        org.repos,
-        window,
-        privateVisible,
-        client,
-        warnings,
-        cache,
-        windowEndsNow,
-        org.members,
-    );
-
     const users: UserNode[] = [...org.members];
 
-    // 3. Outside collaborators via REST — GitHub exposes no GraphQL field for
+    // 2. Outside collaborators via REST — GitHub exposes no GraphQL field for
     //    them, and listing requires org ownership. A permission error is
     //    expected for non-owner tokens and is not a snapshot warning; any
-    //    other failure is reported.
+    //    other failure is reported. Read before the scan so their current
+    //    logins can relabel cached activity stored under an older one.
     try {
         const path = `/orgs/${encodeURIComponent(orgLogin)}/outside_collaborators?per_page=100`;
         for await (const collaborator of client.paginateRest<OutsideCollaboratorRest>(path)) {
@@ -1565,6 +1550,22 @@ export const collectContributions = async (
             warnings.push(`Outside collaborators unavailable: ${errorDetail(error)}`);
         }
     }
+
+    // 3. Read every visible repository once. This discovers contributors that
+    //    the member/contributor lists miss and collects the activity GraphQL
+    //    cannot express: non-default branches, late-closed PRs and solved issues.
+    const privateVisible = await privateContributionsAreVisible(client);
+    const windowEndsNow = window.to.getTime() >= now.getTime();
+    const scan = await scanRepos(
+        org.repos,
+        window,
+        privateVisible,
+        client,
+        warnings,
+        cache,
+        windowEndsNow,
+        users,
+    );
 
     // 4. Accounts seen in any repository are queried too, even when they are
     //    not members, collaborators or commit contributors.
