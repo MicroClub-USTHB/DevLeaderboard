@@ -4,6 +4,7 @@ import { drain, paginateGraphql } from "../github/pagination.js";
 import type { GraphqlPage } from "../github/types.js";
 import { mapWithConcurrency } from "../../lib/concurrency.js";
 import { isBotLogin } from "./aggregator.js";
+import { noCache, type CollectorCache } from "./collectorCache.js";
 import {
     resolveWindow,
     splitWindow,
@@ -487,6 +488,15 @@ const isUnresolvableUser = (error: unknown): boolean =>
         error.type === "NOT_FOUND" ||
         /could not resolve to a user/i.test(error.message));
 
+/**
+ * A batch GitHub could not answer in time (a 502/504 after the client's
+ * retries, or the client's own timeout). Ten users' contributions over a year
+ * can be too heavy for one query, so the batch is retried one user at a time.
+ */
+const isQueryTimeout = (error: unknown): boolean =>
+    error instanceof GitHubError &&
+    (error.status === 502 || error.status === 504 || (error.status === 0 && /timed out/i.test(error.message)));
+
 interface RestUser {
     login: string;
     id: number;
@@ -496,6 +506,8 @@ interface RestUser {
 
 interface BranchRest {
     name: string;
+    /** The branch's head. Absent on the default-branch fallback. */
+    commit?: { sha: string };
 }
 
 interface CommitRest {
@@ -549,6 +561,44 @@ const toRestUser = (user: RestUser | null | undefined): UserNode | undefined => 
 
 const commitUser = (commit: CommitRest): UserNode | undefined =>
     toRestUser(commit.author) ?? toRestUser(commit.committer);
+
+const storedUser = (user: RestUser | null | undefined): RestUser | null =>
+    user ? { login: user.login, id: user.id, node_id: user.node_id, avatar_url: user.avatar_url } : null;
+
+/**
+ * Only the fields the collector reads. Used for cached and freshly read
+ * commits alike, so both are credited exactly the same way, and stored
+ * entries stay small.
+ */
+const storedCommit = (commit: CommitRest): CommitRest => ({
+    sha: commit.sha,
+    author: storedUser(commit.author),
+    committer: storedUser(commit.committer),
+    parents: commit.parents?.map((parent) => ({ sha: parent.sha })),
+    commit: commit.commit
+        ? {
+              message: commit.commit.message,
+              author: commit.commit.author
+                  ? {
+                        name: commit.commit.author.name,
+                        email: commit.commit.author.email,
+                        date: commit.commit.author.date,
+                    }
+                  : null,
+              committer: commit.commit.committer ? { date: commit.commit.committer.date } : null,
+          }
+        : undefined,
+});
+
+/**
+ * Bumped whenever the stored shape of commits or reviews (`storedCommit`,
+ * `storedUser`, the review entries) changes, so entries written in an older
+ * shape are downloaded again instead of being read with fields missing.
+ */
+const STORED_SHAPE_VERSION = "2";
+
+/** The version a stored commit or review list is kept under: its shape, then GitHub's change signal. */
+const storedVersion = (signal: string): string => `${STORED_SHAPE_VERSION}:${signal}`;
 
 /** A merge commit joins histories; crediting it to the merger is a free point. */
 const isMergeCommit = (commit: CommitRest): boolean => (commit.parents?.length ?? 0) > 1;
@@ -605,7 +655,14 @@ interface ScanResult {
 
 interface ScanContext {
     client: CollectorClient;
+    /** GitHub data kept from earlier refreshes; see `collectorCache.ts`. */
+    cache: CollectorCache;
     window: TimeWindow;
+    /**
+     * True when the window ends at the time of the refresh: month, all-time,
+     * and a custom range that ends today (it is cut off at the current time).
+     */
+    windowEndsNow: boolean;
     warnings: string[];
     users: Map<string, UserNode>;
     publicExtra: Map<string, ActivityCounts>;
@@ -628,6 +685,12 @@ interface ScanContext {
     /** Credits to remove for squash commits already counted from the branch scan. */
     commitDeductions: Map<string, ActivityCounts>;
     privateContributionsVisible: boolean;
+    /**
+     * Each account's login as GitHub gives it in this run's fresh responses, by
+     * node id. Stored commits and reviews name an account by the login it had
+     * when they were stored; see `relabelRenamedUsers`.
+     */
+    currentUsers: Map<string, UserNode>;
 }
 
 interface RepoPlan {
@@ -669,6 +732,59 @@ const recordUser = (context: ScanContext, user: UserNode): void => {
     if (!context.users.has(key)) context.users.set(key, user);
 };
 
+/** Remembers the login GitHub gave an account in a response read during this run. */
+const noteCurrentUser = (context: ScanContext, user: RestUser | null | undefined): void => {
+    const node = toRestUser(user);
+    if (node !== undefined) context.currentUsers.set(node.id, node);
+};
+
+const noteCommitUsers = (context: ScanContext, commit: CommitRest): void => {
+    noteCurrentUser(context, commit.author);
+    noteCurrentUser(context, commit.committer);
+};
+
+/**
+ * Stored commits and reviews name each account by the login it had when they
+ * were stored, so a user who renamed their account since would be split across
+ * two logins. Moves every count and seen account to the login this run's fresh
+ * data gives the same account. An account no fresh response names keeps its
+ * stored login.
+ */
+const relabelRenamedUsers = (context: ScanContext): void => {
+    const renamed = (user: UserNode): UserNode | undefined => {
+        const current = context.currentUsers.get(user.id);
+        return current !== undefined && current.login !== user.login ? current : undefined;
+    };
+
+    for (const [key, user] of [...context.users]) {
+        const current = renamed(user);
+        if (current === undefined) continue;
+        context.users.delete(key);
+        recordUser(context, current);
+    }
+
+    const activities = [
+        context.publicExtra,
+        context.privateExtra,
+        context.privateFull,
+        context.externalFull,
+        context.commitDeductions,
+    ];
+    for (const activity of activities) {
+        for (const [key, counts] of [...activity]) {
+            const current = renamed(counts.user);
+            if (current === undefined) continue;
+            activity.delete(key);
+            const target = activityFor(activity, current);
+            target.user = current;
+            target.commits += counts.commits;
+            target.pullRequests += counts.pullRequests;
+            target.reviews += counts.reviews;
+            target.issues += counts.issues;
+        }
+    }
+};
+
 const listBranches = async (repo: RepoRest, context: ScanContext): Promise<BranchRest[]> => {
     const path = `/repos/${repo.full_name}/branches?per_page=100`;
     try {
@@ -684,12 +800,18 @@ const listBranches = async (repo: RepoRest, context: ScanContext): Promise<Branc
 
 const forEachCommit = async (
     repo: RepoRest,
-    branch: string,
+    branch: BranchRest,
     context: ScanContext,
     visit: (commit: CommitRest) => void,
 ): Promise<void> => {
+    const head = branch.commit?.sha;
+    if (head !== undefined && context.windowEndsNow) {
+        await forEachStoredCommit(repo, branch.name, head, context, visit);
+        return;
+    }
+
     const query = new URLSearchParams({
-        sha: branch,
+        sha: branch.name,
         since: context.window.from.toISOString(),
         until: context.window.to.toISOString(),
         per_page: "100",
@@ -699,11 +821,58 @@ const forEachCommit = async (
         for await (const commit of context.client.paginateRest<CommitRest>(
             `/repos/${repo.full_name}/commits?${query.toString()}`,
         )) {
+            noteCommitUsers(context, commit);
             visit(commit);
         }
     } catch (error) {
         if (!isSkippableRepoError(error)) throw error;
-        context.warnings.push(`Could not read branch "${branch}" of ${repo.full_name}`);
+        context.warnings.push(`Could not read branch "${branch.name}" of ${repo.full_name}`);
+    }
+};
+
+/**
+ * A branch whose head has not moved has the same commits as last time, so
+ * they are stored per branch and head and read from GitHub again only when the
+ * head moves (a new commit or a force-push). For windows that end now: they
+ * are read without `until` and the end is applied here, so one stored list
+ * serves every later refresh. Requesting the head SHA rather than the branch
+ * name keeps the list matched to the head it is stored under.
+ */
+const forEachStoredCommit = async (
+    repo: RepoRest,
+    branchName: string,
+    head: string,
+    context: ScanContext,
+    visit: (commit: CommitRest) => void,
+): Promise<void> => {
+    const since = context.window.from.toISOString();
+    const cacheKey = `${repo.full_name.toLowerCase()}@${branchName}@${since}`;
+    let commits = await context.cache.get<CommitRest[]>("branchCommits", cacheKey, storedVersion(head));
+    if (commits === undefined) {
+        const fetched: CommitRest[] = [];
+        const query = new URLSearchParams({ sha: head, since, per_page: "100" });
+        try {
+            for await (const commit of context.client.paginateRest<CommitRest>(
+                `/repos/${repo.full_name}/commits?${query.toString()}`,
+            )) {
+                noteCommitUsers(context, commit);
+                fetched.push(storedCommit(commit));
+            }
+        } catch (error) {
+            if (!isSkippableRepoError(error)) throw error;
+            context.warnings.push(`Could not read branch "${branchName}" of ${repo.full_name}`);
+            return;
+        }
+        await context.cache.set("branchCommits", cacheKey, storedVersion(head), fetched);
+        commits = fetched;
+    }
+
+    // The same bound `until` applies: GitHub filters on the commit date.
+    const to = context.window.to.getTime();
+    for (const commit of commits) {
+        const committedAt = commit.commit?.committer?.date;
+        if (committedAt !== undefined && timeOf(committedAt) > to) continue;
+        visit(commit);
     }
 };
 
@@ -724,7 +893,9 @@ const prepareRepo = async (repo: RepoRest, context: ScanContext): Promise<RepoPl
     const extra = useFull ? null : repo.private ? context.privateExtra : context.publicExtra;
     const full = useFull ? (external ? context.externalFull : context.privateFull) : null;
 
-    await mapWithConcurrency([...baselineBranches], BRANCH_CONCURRENCY, async (branch) => {
+    const byName = new Map(branches.map((branch) => [branch.name, branch]));
+    await mapWithConcurrency([...baselineBranches], BRANCH_CONCURRENCY, async (name) => {
+        const branch = byName.get(name) ?? { name };
         await forEachCommit(repo, branch, context, (commit) => {
             const user = commitUser(commit);
             if (user !== undefined) recordUser(context, user);
@@ -764,7 +935,7 @@ const scanExtraBranches = async (plan: RepoPlan, context: ScanContext): Promise<
     const external = repo.external === true;
 
     await mapWithConcurrency(extraBranches, BRANCH_CONCURRENCY, async (branch) => {
-        await forEachCommit(repo, branch.name, context, (commit) => {
+        await forEachCommit(repo, branch, context, (commit) => {
             if (!external) context.orgCommits.add(commit.sha);
             if (isMergeCommit(commit)) return;
 
@@ -838,22 +1009,31 @@ const scanMergedPullCommits = async (
     const mergeSha = pull.merge_commit_sha;
     if (mergeSha === null) return;
 
-    const commits: CommitRest[] = [];
-    try {
-        // A PR merged in the window counts all of its commits. Filtering them
-        // by author date would reward a rebase (rewritten commits get new dates)
-        // and hide a squash of work that started in an earlier window.
-        for await (const commit of context.client.paginateRest<CommitRest>(
-            `/repos/${plan.repo.full_name}/pulls/${pull.number}/commits?per_page=100`,
-        )) {
-            commits.push(commit);
+    // A merged PR's commits are frozen, so they are read from GitHub once and
+    // then from the cache, for as long as the merge commit is the same.
+    const cacheKey = `${plan.repo.full_name.toLowerCase()}#${pull.number}`;
+    let commits = await context.cache.get<CommitRest[]>("pullCommits", cacheKey, storedVersion(mergeSha));
+    if (commits === undefined) {
+        const fetched: CommitRest[] = [];
+        try {
+            // A PR merged in the window counts all of its commits. Filtering them
+            // by author date would reward a rebase (rewritten commits get new dates)
+            // and hide a squash of work that started in an earlier window.
+            for await (const commit of context.client.paginateRest<CommitRest>(
+                `/repos/${plan.repo.full_name}/pulls/${pull.number}/commits?per_page=100`,
+            )) {
+                noteCommitUsers(context, commit);
+                fetched.push(storedCommit(commit));
+            }
+        } catch (error) {
+            if (!isSkippableRepoError(error)) throw error;
+            context.warnings.push(
+                `Could not read commits for ${plan.repo.full_name}#${pull.number}`,
+            );
+            return;
         }
-    } catch (error) {
-        if (!isSkippableRepoError(error)) throw error;
-        context.warnings.push(
-            `Could not read commits for ${plan.repo.full_name}#${pull.number}`,
-        );
-        return;
+        await context.cache.set("pullCommits", cacheKey, storedVersion(mergeSha), fetched);
+        commits = fetched;
     }
 
     if (commits.length === 0) return;
@@ -885,6 +1065,38 @@ const scanMergedPullCommits = async (
     deductSquashCommit(context, pull);
 };
 
+/**
+ * Every review of a PR, whatever its date: the window is applied by the caller.
+ * A new review updates the PR's `updated_at`, so stored reviews are reused for
+ * as long as it has not moved. Undefined when the reviews could not be read.
+ */
+const readPullReviews = async (
+    repo: RepoRest,
+    pull: PullRest,
+    context: ScanContext,
+): Promise<ReviewRest[] | undefined> => {
+    const cacheKey = `${repo.full_name.toLowerCase()}#${pull.number}`;
+    const cached = await context.cache.get<ReviewRest[]>("pullReviews", cacheKey, storedVersion(pull.updated_at));
+    if (cached !== undefined) return cached;
+
+    const reviews: ReviewRest[] = [];
+    try {
+        for await (const review of context.client.paginateRest<ReviewRest>(
+            `/repos/${repo.full_name}/pulls/${pull.number}/reviews?per_page=100`,
+        )) {
+            noteCurrentUser(context, review.user);
+            reviews.push({ user: storedUser(review.user), submitted_at: review.submitted_at ?? null });
+        }
+    } catch (error) {
+        if (!isSkippableRepoError(error)) throw error;
+        context.warnings.push(`Could not read reviews for ${repo.full_name}#${pull.number}`);
+        return undefined;
+    }
+
+    await context.cache.set("pullReviews", cacheKey, storedVersion(pull.updated_at), reviews);
+    return reviews;
+};
+
 const scanPullRequests = async (plan: RepoPlan, context: ScanContext): Promise<void> => {
     const { repo, extra, full } = plan;
     const from = context.window.from.getTime();
@@ -895,6 +1107,7 @@ const scanPullRequests = async (plan: RepoPlan, context: ScanContext): Promise<v
         for await (const pull of context.client.paginateRest<PullRest>(path)) {
             if (timeOf(pull.updated_at) < from) break;
 
+            noteCurrentUser(context, pull.user);
             const author = toRestUser(pull.user);
             if (author !== undefined) recordUser(context, author);
 
@@ -932,24 +1145,15 @@ const scanPullRequests = async (plan: RepoPlan, context: ScanContext): Promise<v
             // A review submitted in the window necessarily updates the PR, so
             // this updated-desc listing visits every PR that can hold one.
             const reviewers = new Map<string, UserNode>();
-            try {
-                for await (const review of context.client.paginateRest<ReviewRest>(
-                    `/repos/${repo.full_name}/pulls/${pull.number}/reviews?per_page=100`,
-                )) {
-                    if (review.submitted_at === null) continue;
-                    const submittedAt = timeOf(review.submitted_at);
-                    if (submittedAt < from || submittedAt > to) continue;
+            for (const review of (await readPullReviews(repo, pull, context)) ?? []) {
+                if (review.submitted_at === null) continue;
+                const submittedAt = timeOf(review.submitted_at);
+                if (submittedAt < from || submittedAt > to) continue;
 
-                    const reviewer = toRestUser(review.user);
-                    if (reviewer === undefined) continue;
-                    recordUser(context, reviewer);
-                    reviewers.set(reviewer.login.toLowerCase(), reviewer);
-                }
-            } catch (error) {
-                if (!isSkippableRepoError(error)) throw error;
-                context.warnings.push(
-                    `Could not read reviews for ${repo.full_name}#${pull.number}`,
-                );
+                const reviewer = toRestUser(review.user);
+                if (reviewer === undefined) continue;
+                recordUser(context, reviewer);
+                reviewers.set(reviewer.login.toLowerCase(), reviewer);
             }
 
             // A merged PR's own commits may not be reachable from any branch
@@ -997,6 +1201,8 @@ const scanIssues = async (plan: RepoPlan, context: ScanContext): Promise<void> =
 
             const opener = toRestUser(issue.user);
             const closer = toRestUser(issue.closed_by);
+            noteCurrentUser(context, issue.user);
+            noteCurrentUser(context, issue.closed_by);
             if (opener !== undefined) recordUser(context, opener);
             if (closer !== undefined) recordUser(context, closer);
 
@@ -1066,10 +1272,16 @@ const scanRepos = async (
     privateContributionsVisible: boolean,
     client: CollectorClient,
     warnings: string[],
+    cache: CollectorCache,
+    windowEndsNow: boolean,
+    /** Accounts read fresh before the scan (the org's members), with their current logins. */
+    knownUsers: readonly UserNode[],
 ): Promise<ScanResult> => {
     const context: ScanContext = {
         client,
+        cache,
         window,
+        windowEndsNow,
         warnings,
         users: new Map(),
         publicExtra: new Map(),
@@ -1087,6 +1299,7 @@ const scanRepos = async (
         seenExtraIssues: new Set(),
         commitDeductions: new Map(),
         privateContributionsVisible,
+        currentUsers: new Map(knownUsers.map((user) => [user.id, user])),
     };
 
     const preparePlans = async (group: RepoRest[]): Promise<RepoPlan[]> => {
@@ -1117,6 +1330,7 @@ const scanRepos = async (
     // that stops an allowed external fork from double-counting the same SHA.
     await scanPlans(await preparePlans(repos.filter((repo) => repo.external !== true)));
     await scanPlans(await preparePlans(repos.filter((repo) => repo.external === true)));
+    relabelRenamedUsers(context);
 
     return {
         users: context.users,
@@ -1225,9 +1439,13 @@ const queryContributionBatch = async (
         );
         return batch.map((_, index) => ({ user: data[`u${index}`] ?? null }));
     } catch (error) {
-        if (!isUnresolvableUser(error)) throw error;
+        const unresolvable = isUnresolvableUser(error);
+        if (!unresolvable && !isQueryTimeout(error)) throw error;
 
         if (batch.length === 1) {
+            // One user GitHub still cannot answer in time fails the run, so the
+            // previous snapshot stays rather than a board missing their counts.
+            if (!unresolvable) throw error;
             const detail = error instanceof Error ? error.message : String(error);
             return [{ user: null, error: `Skipped "${batch[0].login}": ${detail}` }];
         }
@@ -1240,6 +1458,59 @@ const queryContributionBatch = async (
     }
 };
 
+/** Bumped if the stored shape of a user's contributions ever changes. */
+const CONTRIBUTIONS_VERSION = "1";
+
+/** A chunk that ended this long ago is settled on GitHub's side and can be stored. */
+const FINISHED_CHUNK_SETTLE_MS = 24 * 60 * 60_000;
+
+/**
+ * `queryContributionBatch` for one chunk, reading finished chunks from the
+ * cache. A finished chunk's dates are fixed, so each user's counts for it are
+ * stored and only users without stored counts are queried. The chunk still
+ * running is always queried; it is also the last one summed, so logins and
+ * avatars come from fresh data. Late changes to past contributions (a deleted
+ * or now private repository) are picked up when the entries expire.
+ */
+const queryContributionChunk = async (
+    batch: UserNode[],
+    orgId: string,
+    chunk: TimeWindow,
+    client: CollectorClient,
+    cache: CollectorCache,
+    cacheable: boolean,
+): Promise<BatchResult[]> => {
+    if (!cacheable) return queryContributionBatch(batch, orgId, chunk, client);
+
+    const keyOf = (user: UserNode): string =>
+        `${orgId}:${user.login.toLowerCase()}:${chunk.from.toISOString()}:${chunk.to.toISOString()}`;
+    const results: Array<BatchResult | undefined> = await Promise.all(
+        batch.map(async (user) => {
+            const stored = await cache.get<BatchUser>("contributions", keyOf(user), CONTRIBUTIONS_VERSION);
+            return stored === undefined ? undefined : { user: stored };
+        }),
+    );
+
+    const missing = batch.filter((_, index) => results[index] === undefined);
+    if (missing.length > 0) {
+        const fetched = await queryContributionBatch(missing, orgId, chunk, client);
+        let next = 0;
+        for (let index = 0; index < batch.length; index += 1) {
+            if (results[index] !== undefined) continue;
+            const result = fetched[next];
+            next += 1;
+            results[index] = result;
+            // Only real counts are stored: a missing user or missing data is
+            // asked again next time, with its warning.
+            if (result.user?.contributionsCollection) {
+                await cache.set("contributions", keyOf(batch[index]), CONTRIBUTIONS_VERSION, result.user);
+            }
+        }
+    }
+
+    return results as BatchResult[];
+};
+
 export const collectContributions = async (
     orgLogin: string,
     period: Period,
@@ -1247,6 +1518,7 @@ export const collectContributions = async (
     customRange?: CustomRange,
     client: CollectorClient = githubClient,
     extraRepos: readonly string[] = [],
+    cache: CollectorCache = noCache,
 ): Promise<CollectResult> => {
     const warnings: string[] = [];
 
@@ -1256,18 +1528,13 @@ export const collectContributions = async (
     const window = resolveWindow(period, now, { orgCreatedAt: org.createdAt, customRange });
     const chunks = splitWindow(window);
 
-    // 2. Read every visible repository once. This discovers contributors that
-    //    the member/contributor lists miss and collects the activity GraphQL
-    //    cannot express: non-default branches, late-closed PRs and solved issues.
-    const privateVisible = await privateContributionsAreVisible(client);
-    const scan = await scanRepos(org.repos, window, privateVisible, client, warnings);
-
     const users: UserNode[] = [...org.members];
 
-    // 3. Outside collaborators via REST — GitHub exposes no GraphQL field for
+    // 2. Outside collaborators via REST — GitHub exposes no GraphQL field for
     //    them, and listing requires org ownership. A permission error is
     //    expected for non-owner tokens and is not a snapshot warning; any
-    //    other failure is reported.
+    //    other failure is reported. Read before the scan so their current
+    //    logins can relabel cached activity stored under an older one.
     try {
         const path = `/orgs/${encodeURIComponent(orgLogin)}/outside_collaborators?per_page=100`;
         for await (const collaborator of client.paginateRest<OutsideCollaboratorRest>(path)) {
@@ -1283,6 +1550,22 @@ export const collectContributions = async (
             warnings.push(`Outside collaborators unavailable: ${errorDetail(error)}`);
         }
     }
+
+    // 3. Read every visible repository once. This discovers contributors that
+    //    the member/contributor lists miss and collects the activity GraphQL
+    //    cannot express: non-default branches, late-closed PRs and solved issues.
+    const privateVisible = await privateContributionsAreVisible(client);
+    const windowEndsNow = window.to.getTime() >= now.getTime();
+    const scan = await scanRepos(
+        org.repos,
+        window,
+        privateVisible,
+        client,
+        warnings,
+        cache,
+        windowEndsNow,
+        users,
+    );
 
     // 4. Accounts seen in any repository are queried too, even when they are
     //    not members, collaborators or commit contributors.
@@ -1315,7 +1598,15 @@ export const collectContributions = async (
             const reportedNoData = new Set<string>();
 
             for (const chunk of chunks) {
-                const results = await queryContributionBatch(batch, org.id, chunk, client);
+                const finished = chunk.to.getTime() <= now.getTime() - FINISHED_CHUNK_SETTLE_MS;
+                const results = await queryContributionChunk(
+                    batch,
+                    org.id,
+                    chunk,
+                    client,
+                    cache,
+                    windowEndsNow && finished,
+                );
 
                 results.forEach(({ user: result, error }, index) => {
                     const login = batch[index].login;

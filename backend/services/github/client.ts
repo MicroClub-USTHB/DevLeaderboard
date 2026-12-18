@@ -1,5 +1,6 @@
 import { GitHubError } from "./errors.js";
 import { parseNextLink } from "./pagination.js";
+import { recordRequest } from "./requestUsage.js";
 import type {
     GitHubClient,
     GitHubRequestOptions,
@@ -232,6 +233,8 @@ export const createGitHubClient = (options: RestClientOptions): GitHubClient => 
 
             let response: Response;
 
+            // Counted per attempt: a retry spends quota like the first try.
+            recordRequest(method, url.startsWith(apiUrl) ? url.slice(apiUrl.length) || "/" : url);
             try {
                 response = await fetchWithTimeout(url, method, bearer, requestOptions.body);
             } catch (error) {
