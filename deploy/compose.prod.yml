@@ -66,8 +66,8 @@ services:
       # "Link your GitHub" on the Dev tab (sign in with MCID). Off while MCID_PROJECT_ID is empty.
       MCID_PROJECT_ID: ${MCID_PROJECT_ID:-}
       MCID_SERVER_ID: ${MCID_SERVER_ID:-}
-      MCID_WEBHOOK_ID: ${MCID_WEBHOOK_ID:-}
-      MCID_WEBHOOK_SECRET: ${MCID_WEBHOOK_SECRET:-}
+      GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+      GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       # Daily Discord report (today's top 10, this month's top 5). Off while the webhook is empty.

@@ -120,8 +120,8 @@ function loadConfig(): Config {
                   ApiKey: process.env.MCID_API_KEY ?? "",
                   ProjectId: process.env.MCID_PROJECT_ID,
                   ServerId: process.env.MCID_SERVER_ID ?? "",
-                  WebhookId: process.env.MCID_WEBHOOK_ID ?? "",
-                  WebhookSecret: process.env.MCID_WEBHOOK_SECRET ?? "",
+                  GitHubClientId: process.env.GITHUB_OAUTH_CLIENT_ID ?? "",
+                  GitHubClientSecret: process.env.GITHUB_OAUTH_CLIENT_SECRET ?? "",
                   PublicUrl: process.env.PUBLIC_URL ?? "",
                   SessionSecret: process.env.SESSION_SECRET ?? "",
               }

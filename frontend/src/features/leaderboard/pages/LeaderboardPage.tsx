@@ -135,11 +135,12 @@ export const LeaderboardPage = (): ReactNode => {
     const fullBoard = useFullLeaderboard(boardParams, showAll);
     const leaderboard = showAll ? fullBoard : pagedBoard;
 
-    // The linked GitHub login is the only viewer identity the board can match.
+    // The linked GitHub login is the only viewer identity the board can match. Only a
+    // verified one: a typed username may be someone else's.
     const linkStatus = useLinkStatus();
     const viewerLogin =
-        linkStatus.data?.enabled === true && linkStatus.data.github !== null
-            ? linkStatus.data.github.toLowerCase()
+        linkStatus.data?.enabled === true && linkStatus.data.github?.verified === true
+            ? linkStatus.data.github.login.toLowerCase()
             : null;
 
     // Reuse the `q` filter to look up the viewer's row without downloading every page.

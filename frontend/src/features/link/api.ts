@@ -5,8 +5,11 @@ export interface LinkStatus {
     /** False when the server has no MCID sign-in configured: hide the whole panel. */
     enabled: boolean;
     member: { name: string } | null;
-    /** The GitHub username already linked to the signed-in member, if any. */
-    github: string | null;
+    /**
+     * The GitHub account linked to the signed-in member, if any. `verified` is false for a
+     * username typed before GitHub sign-in existed: it does not count until it is verified.
+     */
+    github: { login: string; verified: boolean } | null;
 }
 
 const statusKey = ["link", "me"] as const;
@@ -18,19 +21,6 @@ export const useLinkStatus = () =>
         staleTime: 60_000,
         retry: false,
     });
-
-/** Sends the username to MCID, then refreshes the status and every board. */
-export const useLinkGithub = () => {
-    const queryClient = useQueryClient();
-    return useMutation({
-        mutationFn: (username: string) =>
-            request<{ github: string }>("/link/github", { method: "POST", body: { username } }),
-        onSuccess: async () => {
-            await queryClient.invalidateQueries({ queryKey: statusKey });
-            await queryClient.invalidateQueries({ queryKey: ["leaderboard"] });
-        },
-    });
-};
 
 export const useSignOut = () => {
     const queryClient = useQueryClient();
