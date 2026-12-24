@@ -96,7 +96,7 @@ The repo contains both halves of the product:
 On the **Dev** tab a card reads "Don't see yourself here?". A member signs in with MCID, then signs
 in with GitHub. The login GitHub returns (never a typed one) is saved in MCID as a verified link,
 which replaces anyone else's unverified link to that account. The Dev list is then built from MCID:
-members holding a Dev role, with their linked GitHub account.
+members holding a Dev role, with their verified GitHub account. A link that isn't verified doesn't count.
 
 - Backend: `GET /auth/login`, `GET /auth/callback`, `GET /auth/github/login`, `GET /auth/github/callback`,
   `POST /auth/logout`, `GET /link/me`. Each sign-in uses a signed single-use state cookie, and the GitHub one

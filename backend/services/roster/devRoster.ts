@@ -5,7 +5,7 @@ import { HttpError } from "../../middleware/errorHandler.js";
 
 /**
  * Who is in the Dev department, according to MCID: the GitHub usernames that
- * members holding a Dev role linked to their account.
+ * members holding a Dev role linked to their account and proved they own.
  */
 export interface DevRoster {
     /** Lowercase GitHub logins. */
@@ -39,9 +39,14 @@ const fetchRoster = async (mcid: McidConfig): Promise<DevRoster> => {
     });
     if (!response.ok) throw new Error(`MCID answered ${response.status}`);
 
-    const body = (await response.json()) as { identities?: Array<{ handle?: unknown }> };
+    const body = (await response.json()) as {
+        identities?: Array<{ handle?: unknown; verified?: unknown }>;
+    };
     const logins = new Set<string>();
     for (const identity of body.identities ?? []) {
+        // A typed username proves nothing (it may be someone else's): only a link made
+        // through a GitHub sign-in counts.
+        if (identity.verified !== true) continue;
         if (typeof identity.handle === "string" && identity.handle.length > 0) {
             logins.add(identity.handle.toLowerCase());
         }
