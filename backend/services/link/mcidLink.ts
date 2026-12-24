@@ -1,6 +1,6 @@
-import { createHmac } from "node:crypto";
 import type { LinkConfig } from "../../config/schema.js";
 import { HttpError } from "../../middleware/errorHandler.js";
+import type { GithubAccount } from "./githubSignIn.js";
 
 export interface Member extends Record<string, unknown> {
     id: string;
@@ -20,7 +20,7 @@ const TIMEOUT_MS = 10_000;
 const call = async (
     link: LinkConfig,
     path: string,
-    init: { method?: "GET" | "POST"; body?: string; headers?: Record<string, string> } = {},
+    init: { method?: "GET" | "POST" | "PUT"; body?: string; headers?: Record<string, string> } = {},
 ): Promise<Response> => {
     try {
         return await fetch(`${link.Url}${path}`, {
@@ -67,36 +67,31 @@ export const exchangeCode = async (link: LinkConfig, code: string): Promise<Memb
     };
 };
 
-/** Sends the username to the inbound webhook, signed when a secret is configured. */
-export const submitGithubLink = async (
+/**
+ * Saves the GitHub account the member just signed in with as a verified link. MCID
+ * replaces another member's unverified link to the same login, and refuses (409) an
+ * account someone else already verified. Needs the verify_identities scope.
+ */
+export const saveVerifiedGithub = async (
     link: LinkConfig,
     memberId: string,
-    username: string,
+    account: GithubAccount,
 ): Promise<void> => {
-    const body = JSON.stringify({ profile: { discordId: memberId, github: username } });
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-
-    if (link.WebhookSecret.length > 0) {
-        const t = Math.floor(Date.now() / 1000);
-        const v1 = createHmac("sha256", link.WebhookSecret).update(`${t}.${body}`).digest("hex");
-        headers["X-MCID-Signature"] = `t=${t},v1=${v1}`;
-    }
-
-    const response = await call(
-        link,
-        `/inbound-webhooks/${encodeURIComponent(link.WebhookId)}/submit`,
-        { method: "POST", headers, body },
-    );
+    const path =
+        `/servers/${encodeURIComponent(link.ServerId)}` +
+        `/members/${encodeURIComponent(memberId)}/identities/github`;
+    const response = await call(link, path, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ handle: account.login, externalId: String(account.id) }),
+    });
     if (response.ok) return;
 
     switch (response.status) {
         case 409:
-            throw new HttpError(409, "That GitHub account is already linked to another member.");
-        case 400:
-        case 422:
-            throw new HttpError(400, "MCID did not accept that username. Check it and try again.");
+            throw new HttpError(409, "That GitHub account is already verified by another member.");
         case 404:
-            throw new HttpError(404, "Your MCID profile was not found. Sign in again.");
+            throw new HttpError(404, "MCID did not find you in the club server.");
         case 429:
             throw new HttpError(429, "Too many attempts. Please wait a moment and try again.");
         default:
@@ -104,19 +99,28 @@ export const submitGithubLink = async (
     }
 };
 
-/** The GitHub username this member already linked, if any. Never throws. */
+export interface LinkedGithub {
+    login: string;
+    /** False for a username typed in the old form: it no longer counts on the Dev list. */
+    verified: boolean;
+}
+
+/** The GitHub account this member already linked, if any. Never throws. */
 export const findLinkedGithub = async (
     link: LinkConfig,
     memberId: string,
-): Promise<string | null> => {
+): Promise<LinkedGithub | null> => {
     try {
         const response = await call(link, "/identities?provider=github");
         if (!response.ok) return null;
 
         const { identities } = (await response.json()) as {
-            identities: Array<{ memberId: string; handle: string }>;
+            identities: Array<{ memberId: string; handle: string; verified?: boolean }>;
         };
-        return identities.find((identity) => identity.memberId === memberId)?.handle ?? null;
+        const identity = identities.find((entry) => entry.memberId === memberId);
+        return identity === undefined
+            ? null
+            : { login: identity.handle, verified: identity.verified === true };
     } catch {
         return null;
     }

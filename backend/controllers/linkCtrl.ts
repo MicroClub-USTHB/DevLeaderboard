@@ -2,20 +2,21 @@ import { randomBytes } from "node:crypto";
 import type { CookieOptions, Request, RequestHandler, Response } from "express";
 import { config } from "../config/config.js";
 import type { LinkConfig } from "../config/schema.js";
-import { parseGithubUsername } from "../lib/githubUsername.js";
 import { readCookie, seal, unseal } from "../lib/signedCookie.js";
 import { HttpError } from "../middleware/errorHandler.js";
+import { fetchGithubAccount, githubAuthorizeUrl } from "../services/link/githubSignIn.js";
 import {
     authorizeUrl,
     exchangeCode,
     findLinkedGithub,
-    submitGithubLink,
+    saveVerifiedGithub,
     type Member,
 } from "../services/link/mcidLink.js";
 import { addMemberToSnapshots } from "../services/leaderboard/memberSync.js";
 import { invalidateDevRoster } from "../services/roster/devRoster.js";
 
 const STATE_COOKIE = "lb_state";
+const GITHUB_STATE_COOKIE = "lb_gh_state";
 const SESSION_COOKIE = "lb_session";
 const STATE_TTL_MS = 10 * 60_000;
 // Keep the browser session aligned with MCID's 30-day SSO session; /link/me
@@ -138,23 +139,75 @@ export const me: RequestHandler = async (req, res) => {
     res.json({ enabled: true, member: { name: member.name }, github });
 };
 
-export const linkGithub: RequestHandler = async (req, res) => {
+interface GithubState extends Record<string, unknown> {
+    state: string;
+    returnTo: string;
+    /** The member who started, so a session switched mid-way cannot take the account. */
+    memberId: string;
+}
+
+/** Step two, after MCID: the member signs in with GitHub to prove the account is theirs. */
+export const githubLogin: RequestHandler = (req, res) => {
     const link = requireLink();
+    const returnTo = safeReturnPath(req.query.return);
 
     const member = readSession(req, link);
-    if (member === null) throw new HttpError(401, "Sign in first.");
+    if (member === null) {
+        res.redirect(302, backTo(link, returnTo, { link_error: "signed_out" }));
+        return;
+    }
 
-    // A cross-site form cannot send JSON, so this also blocks forged posts.
-    if (!req.is("application/json")) throw new HttpError(415, "Expected JSON.");
+    const state = randomBytes(24).toString("base64url");
+    res.cookie(
+        GITHUB_STATE_COOKIE,
+        seal({ state, returnTo, memberId: member.id }, STATE_TTL_MS, link.SessionSecret),
+        cookieOptions(link, STATE_TTL_MS),
+    );
+    res.redirect(302, githubAuthorizeUrl(link, state));
+};
 
-    const body = req.body as { username?: unknown } | undefined;
-    const raw = typeof body?.username === "string" ? body.username.slice(0, 200) : "";
-    const parsed = parseGithubUsername(raw);
-    if (!parsed.ok) throw new HttpError(400, parsed.message);
+/** Saves the login GitHub returns, never one the member typed, as a verified link in MCID. */
+export const githubCallback: RequestHandler = async (req, res) => {
+    const link = requireLink();
+    const stored = unseal<GithubState>(
+        readCookie(req.headers.cookie, GITHUB_STATE_COOKIE),
+        link.SessionSecret,
+    );
+    // The state is single-use whatever the outcome.
+    res.clearCookie(GITHUB_STATE_COOKIE, { path: "/" });
 
-    await submitGithubLink(link, member.id, parsed.username);
+    const returnTo = safeReturnPath(stored?.returnTo);
+    const fail = (reason: string): void => {
+        res.redirect(302, backTo(link, returnTo, { link_error: reason }));
+    };
+
+    const state = typeof req.query.state === "string" ? req.query.state : null;
+    // A missing or different state means the callback was not started here.
+    if (stored === null || state === null || stored.state !== state) return fail("invalid_state");
+    if (typeof req.query.error === "string") return fail("github_denied");
+
+    const code = typeof req.query.code === "string" ? req.query.code : null;
+    if (code === null) return fail("invalid_state");
+
+    const member = readSession(req, link);
+    if (member === null || member.id !== stored.memberId) return fail("signed_out");
+
+    let account;
+    try {
+        account = await fetchGithubAccount(link, code);
+    } catch {
+        return fail("github_failed");
+    }
+
+    try {
+        await saveVerifiedGithub(link, member.id, account);
+    } catch (error) {
+        const status = error instanceof HttpError ? error.status : 0;
+        return fail(status === 409 ? "github_taken" : status === 404 ? "not_in_server" : "link_failed");
+    }
+
     invalidateDevRoster();
     // Fetch only this member's activity if the stored snapshots lack them; runs after the reply.
-    void addMemberToSnapshots(parsed.username);
-    res.json({ github: parsed.username.toLowerCase() });
+    void addMemberToSnapshots(account.login);
+    res.redirect(302, backTo(link, returnTo, { link: "github" }));
 };

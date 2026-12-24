@@ -130,18 +130,22 @@ const mcidConfigSchema = z.object({
     CacheTtlMs: z.coerce.number().int().positive(),
 });
 
-// "Link your GitHub": members sign in with MCID and submit their GitHub username
-// to an MCID inbound webhook (identityMapping github), which fills the Dev list.
+// "Link your GitHub": members sign in with MCID, then with GitHub, and the login
+// GitHub returns is saved in MCID as a verified link, which fills the Dev list.
 // Optional: without it the leaderboard has no sign-in and /link/me says disabled.
 const linkConfigSchema = z.object({
     /** MCID API root, including /api. */
     Url: z.string().url("MCID_URL must be a valid URL").transform((url) => url.replace(/\/+$/, "")),
     ApiKey: z.string().min(1, "MCID_API_KEY is required"),
     ProjectId: z.string().min(1, "MCID_PROJECT_ID is required"),
+    /** The club server: the MCID project needs the verify_identities scope on it. */
     ServerId: z.string().min(1, "MCID_SERVER_ID is required"),
-    WebhookId: z.string().min(1, "MCID_WEBHOOK_ID is required"),
-    /** Empty when the webhook does not require a signature. */
-    WebhookSecret: z.string(),
+    /**
+     * The GitHub sign-in (a GitHub App's or an OAuth App's client) that proves the member owns
+     * the account. Its callback URL is <PublicUrl>/api/auth/github/callback.
+     */
+    GitHubClientId: z.string().min(1, "GITHUB_OAUTH_CLIENT_ID is required"),
+    GitHubClientSecret: z.string().min(1, "GITHUB_OAUTH_CLIENT_SECRET is required"),
     /** Public origin of this site; the MCID redirect URI is <PublicUrl>/api/auth/callback. */
     PublicUrl: z
         .string()

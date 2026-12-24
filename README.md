@@ -93,20 +93,29 @@ The repo contains both halves of the product:
 
 ## Link your GitHub (Dev tab)
 
-On the **Dev** tab a card reads "Don't see yourself here?". A member signs in with MCID, then enters
-their GitHub username, and it is sent to an MCID inbound webhook that stores the link. The Dev list
-is then built from MCID: members holding a Dev role, with their linked GitHub account.
+On the **Dev** tab a card reads "Don't see yourself here?". A member signs in with MCID, then signs
+in with GitHub. The login GitHub returns (never a typed one) is saved in MCID as a verified link,
+which replaces anyone else's unverified link to that account. The Dev list is then built from MCID:
+members holding a Dev role, with their linked GitHub account.
 
-- Backend: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `GET /link/me`, `POST /link/github`.
-  Login uses a signed single-use state cookie and a signed 30-day sliding session cookie; the MCID API key and
-  webhook secret never reach the browser.
+- Backend: `GET /auth/login`, `GET /auth/callback`, `GET /auth/github/login`, `GET /auth/github/callback`,
+  `POST /auth/logout`, `GET /link/me`. Each sign-in uses a signed single-use state cookie, and the GitHub one
+  also checks that the MCID member who started it is still the one signed in. The session is a signed 30-day
+  sliding cookie. The GitHub sign-in asks for no scopes and only reads `GET /user` with the member's own
+  token, so it spends none of the org's GitHub quota. The MCID API key and the GitHub client secret never
+  reach the browser.
+- A member whose link was typed before GitHub sign-in existed sees "Verify with GitHub" in the card.
 - A member who links between two refreshes is added to the stored month and all-time boards from
   their GitHub contribution graph alone (a few GraphQL requests, no repository scan). Those numbers
   are not the scan's, so the row is stored and served with `"approximate": true` and the site puts
   **≈** in front of its score with a one-line explanation. The next full refresh replaces the row.
-- Turn it on with `MCID_PROJECT_ID` (plus `MCID_SERVER_ID`, `MCID_WEBHOOK_ID`, `MCID_WEBHOOK_SECRET`,
-  `PUBLIC_URL`, `SESSION_SECRET`; see `backend/.env.example`). Off while `MCID_PROJECT_ID` is empty.
-- Register `<PUBLIC_URL>/api/auth/callback` as a redirect URI on the MCID project.
+- Turn it on with `MCID_PROJECT_ID` (plus `MCID_SERVER_ID`, `GITHUB_OAUTH_CLIENT_ID`,
+  `GITHUB_OAUTH_CLIENT_SECRET`, `PUBLIC_URL`, `SESSION_SECRET`; see `backend/.env.example`). Off while
+  `MCID_PROJECT_ID` is empty.
+- Register `<PUBLIC_URL>/api/auth/callback` as a redirect URI on the MCID project, and give that project the
+  `verify_identities` scope on `MCID_SERVER_ID`.
+- The GitHub sign-in is the client of a GitHub App (the org's collection App works, with no extra
+  permissions) or of an OAuth App. Add `<PUBLIC_URL>/api/auth/github/callback` as its callback URL.
 
 ## Stack
 

@@ -432,7 +432,7 @@ Key decisions:
   collection, so the previous snapshot stays.
 - **Security:** helmet, per-IP refresh rate limiting, credential redaction in logs, query strings
   never logged (they may carry secrets). No user accounts and no JWT. The only cookies are the signed
-  `lb_state` and `lb_session` used by the MCID link flow.
+  `lb_state`, `lb_gh_state` and `lb_session` used by the MCID and GitHub sign-ins.
 
 ### Logging
 
