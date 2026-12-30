@@ -16,6 +16,10 @@ export const formatDate = (iso: string): string => {
     }).format(date);
 };
 
+/** "2026-12-01" → "December". */
+export const formatMonth = (iso: string): string =>
+    new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(iso));
+
 /** Full timestamp → "Nov 14, 2026, 10:23". */
 export const formatDateTime = (iso: string): string => {
     const date = new Date(iso);
