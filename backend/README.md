@@ -221,6 +221,7 @@ All responses are JSON. Errors use `{ "error": "..." }`. There is no authenticat
 |---|---|---|
 | `GET` | `/leaderboard/:org` | Snapshot from Mongo, or `304` with a matching ETag |
 | `GET` | `/leaderboard/:org/meta` | Weights, organization creation date, snapshot freshness |
+| `GET` | `/leaderboard/:org/developer-of-the-month` | Last month's first Dev member, on the first days of a month |
 | `POST` | `/leaderboard/:org/refresh` | Refresh one period, or `month` + `all` when `period` is omitted |
 | `GET` | `/health` | `{ "status": "ok" }` |
 
@@ -285,6 +286,22 @@ computed from the numbers shown, like every other row.
 }
 ```
 
+### `GET /leaderboard/:org/developer-of-the-month`
+
+```jsonc
+{
+  "org": "microclub-usthb",
+  "developer": { "login": "octocat", "avatarUrl": "...", "score": 1296,
+                 "from": "2026-12-01", "to": "2026-12-31" }
+}
+```
+
+`developer` is `null` after the 5th (UTC), until last month is fully collected, when no Dev member
+was active in it, and when the Dev department is not set up. Served from MongoDB and the cached MCID
+roster (`services/leaderboard/developerOfTheMonth.ts`). It is worked out on each read from the same
+`custom` snapshot as last month's Dev ranking, so the two always agree: a member who links their
+GitHub during those days can change both. `503` when the MCID roster is unavailable.
+
 ### `POST /leaderboard/:org/refresh`
 
 Query params:
@@ -327,7 +344,12 @@ GitHub failures are mapped and never surface as `500` from this endpoint:
   first visitor arrives.
 - Runs are **sequential** with overlap protection (`noOverlap`), and the timer is `unref`'d so it
   never keeps the process alive.
-- `custom` ranges cannot be scheduled — they are refreshed on demand.
+- When the Dev department is set up, last month is collected once as a `custom` range, for the
+  developer of the month: at 00:00 UTC on the 1st, the moment the month ends, or at boot if that was
+  missed. The job runs hourly from the 1st to the 5th, so a failed collection is retried; once the
+  month is stored it only reads MongoDB. It takes turns with the refresh above, never side by side.
+  This costs **one extra collection of one month, once a month**.
+- Other `custom` ranges cannot be scheduled — they are refreshed on demand.
 - **The API only serves the orgs in `LEADERBOARD_ORGS`**: any other org answers 404, so a
   visitor cannot make the server collect (and spend GitHub quota on) an arbitrary org.
 - **Empty `LEADERBOARD_ORGS` disables the scheduler** (logged as a warning at boot) and lets
