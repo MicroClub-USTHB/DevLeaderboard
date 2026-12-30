@@ -4,6 +4,8 @@ import { config } from "../config/config.js";
 import { logger } from "../lib/logger.js";
 import type { Period } from "../services/leaderboard/periods.js";
 import { syncLeaderboard } from "../services/leaderboard/sync.js";
+import { enqueueCollection } from "./collectionQueue.js";
+import { collectLastMonthNow } from "./lastMonthCron.js";
 
 /**
  * `custom` cannot be scheduled: it needs a range from the caller. Both fixed
@@ -70,12 +72,13 @@ const refreshOrg = async (orgLogin: string): Promise<OrgRefreshOutcome[]> => {
     return outcomes;
 };
 
-const runScheduled = async (orgs: readonly string[]): Promise<void> => {
-    // One org at a time: a large org already issues many GitHub requests.
-    for (const org of orgs) {
-        await refreshOrg(org);
-    }
-};
+const runScheduled = (orgs: readonly string[]): Promise<void> =>
+    enqueueCollection(async () => {
+        // One org at a time: a large org already issues many GitHub requests.
+        for (const org of orgs) {
+            await refreshOrg(org);
+        }
+    });
 
 /**
  * Runs the scheduled refresh immediately. Used at boot so the default org has
@@ -101,7 +104,11 @@ export const startRefreshCron = (): void => {
 
     task = schedule(
         Schedule,
-        () => runScheduled(Orgs),
+        async () => {
+            // Both jobs can be due at 00:00 on the 1st: last month goes first.
+            await collectLastMonthNow(Orgs);
+            await runScheduled(Orgs);
+        },
         { noOverlap: true, unref: true },
     );
 
