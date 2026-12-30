@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach, mock, test } from "node:test";
 
 process.env.GITHUB_TOKEN ??= "test-token";
 process.env.LEADERBOARD_ORGS ??= "";
@@ -16,6 +16,7 @@ process.env.GITHUB_OAUTH_CLIENT_SECRET = "oauth-secret";
 
 const { safeReturnPath, githubLogin, githubCallback, me } = await import("./linkCtrl.js");
 const { seal, unseal } = await import("../lib/signedCookie.js");
+const { logger } = await import("../lib/logger.js");
 
 const SECRET = process.env.SESSION_SECRET;
 const MEMBER = { id: "300000000000000001", name: "Alice" };
@@ -285,6 +286,33 @@ test("githubCallback reports a member MCID does not find in the club server", as
 
     const res = await run(githubCallback, { code: "c", state }, { lb_session: session(), lb_gh_state: cookie });
     assert.equal(res.location, "https://board.test/?scope=dev&link_error=not_in_server");
+});
+
+const loggedFailure = async (routes: Record<string, (call: Call) => Response>): Promise<unknown[]> => {
+    const { state, cookie } = await startedState();
+    mockFetch(routes);
+    const warn = mock.method(logger, "warn", () => undefined);
+    try {
+        await run(githubCallback, { code: "c", state }, { lb_session: session(), lb_gh_state: cookie });
+        return warn.mock.calls.map((call) => call.arguments);
+    } finally {
+        warn.mock.restore();
+    }
+};
+
+test("githubCallback logs why GitHub did not confirm the account", async () => {
+    const logged = await loggedFailure({
+        "https://github.com/login/oauth/access_token": () => json({ error: "incorrect_client_credentials" }),
+    });
+    assert.deepEqual(logged, [["GitHub sign-in failed", { reason: "GitHub refused the code: incorrect_client_credentials" }]]);
+});
+
+test("githubCallback logs the status MCID answered when the link is not saved", async () => {
+    const logged = await loggedFailure({
+        ...GITHUB_OK,
+        "https://mcid.test/api/servers/": () => json({ message: "missing scope" }, 403),
+    });
+    assert.deepEqual(logged, [["could not save the verified GitHub link in MCID", { reason: "MCID answered 403" }]]);
 });
 
 test("me says whether the linked GitHub account is verified", async () => {

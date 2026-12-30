@@ -5,11 +5,14 @@ import { logger } from "../lib/logger.js";
 
 export class HttpError extends Error {
     readonly status: number;
+    /** What went wrong, for the logs; never sent to the client. */
+    readonly reason: string | undefined;
 
-    constructor(status: number, message: string) {
+    constructor(status: number, message: string, reason?: string) {
         super(message);
         this.name = "HttpError";
         this.status = status;
+        this.reason = reason;
     }
 }
 

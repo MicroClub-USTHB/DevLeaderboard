@@ -30,7 +30,11 @@ const call = async (
             signal: AbortSignal.timeout(TIMEOUT_MS),
         });
     } catch {
-        throw new HttpError(502, "MCID is unreachable right now. Please try again in a moment.");
+        throw new HttpError(
+            502,
+            "MCID is unreachable right now. Please try again in a moment.",
+            "MCID is unreachable",
+        );
     }
 };
 
@@ -87,15 +91,16 @@ export const saveVerifiedGithub = async (
     });
     if (response.ok) return;
 
+    const reason = `MCID answered ${response.status}`;
     switch (response.status) {
         case 409:
-            throw new HttpError(409, "That GitHub account is already verified by another member.");
+            throw new HttpError(409, "That GitHub account is already verified by another member.", reason);
         case 404:
-            throw new HttpError(404, "MCID did not find you in the club server.");
+            throw new HttpError(404, "MCID did not find you in the club server.", reason);
         case 429:
-            throw new HttpError(429, "Too many attempts. Please wait a moment and try again.");
+            throw new HttpError(429, "Too many attempts. Please wait a moment and try again.", reason);
         default:
-            throw new HttpError(502, "Linking is unavailable right now. Please try again later.");
+            throw new HttpError(502, "Linking is unavailable right now. Please try again later.", reason);
     }
 };
 

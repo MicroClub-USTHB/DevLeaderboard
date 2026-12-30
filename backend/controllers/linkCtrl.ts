@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { CookieOptions, Request, RequestHandler, Response } from "express";
 import { config } from "../config/config.js";
 import type { LinkConfig } from "../config/schema.js";
+import { logger } from "../lib/logger.js";
 import { readCookie, seal, unseal } from "../lib/signedCookie.js";
 import { HttpError } from "../middleware/errorHandler.js";
 import { fetchGithubAccount, githubAuthorizeUrl } from "../services/link/githubSignIn.js";
@@ -22,6 +23,9 @@ const STATE_TTL_MS = 10 * 60_000;
 // Keep the browser session aligned with MCID's 30-day SSO session; /link/me
 // below slides it forward on every visit so active members stay signed in.
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
+
+const failureReason = (error: unknown): string =>
+    (error instanceof HttpError ? error.reason : undefined) ?? String(error);
 
 const requireLink = (): LinkConfig => {
     if (config.Link === undefined) {
@@ -195,13 +199,15 @@ export const githubCallback: RequestHandler = async (req, res) => {
     let account;
     try {
         account = await fetchGithubAccount(link, code);
-    } catch {
+    } catch (error) {
+        logger.warn("GitHub sign-in failed", { reason: failureReason(error) });
         return fail("github_failed");
     }
 
     try {
         await saveVerifiedGithub(link, member.id, account);
     } catch (error) {
+        logger.warn("could not save the verified GitHub link in MCID", { reason: failureReason(error) });
         const status = error instanceof HttpError ? error.status : 0;
         return fail(status === 409 ? "github_taken" : status === 404 ? "not_in_server" : "link_failed");
     }

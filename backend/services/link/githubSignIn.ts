@@ -34,13 +34,14 @@ export const githubAuthorizeUrl = (link: LinkConfig, state: string): string => {
     return `${AUTHORIZE_URL}?${params.toString()}`;
 };
 
-const failed = (): HttpError => new HttpError(502, "GitHub could not confirm your account. Please try again.");
+const failed = (reason: string): HttpError =>
+    new HttpError(502, "GitHub could not confirm your account. Please try again.", reason);
 
 const send = async (url: string, init: RequestInit): Promise<Response> => {
     try {
         return await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
     } catch {
-        throw failed();
+        throw failed(`${new URL(url).host} is unreachable`);
     }
 };
 
@@ -57,9 +58,16 @@ export const fetchGithubAccount = async (link: LinkConfig, code: string): Promis
         }),
     });
     // GitHub answers a refused code with 200 and an `error` field.
-    const token = (await tokenResponse.json().catch(() => null)) as { access_token?: unknown } | null;
+    const token = (await tokenResponse.json().catch(() => null)) as {
+        access_token?: unknown;
+        error?: unknown;
+    } | null;
     if (!tokenResponse.ok || typeof token?.access_token !== "string" || token.access_token.length === 0) {
-        throw failed();
+        throw failed(
+            typeof token?.error === "string"
+                ? `GitHub refused the code: ${token.error}`
+                : `GitHub answered ${tokenResponse.status} without a token`,
+        );
     }
 
     const userResponse = await send(USER_URL, {
@@ -70,7 +78,7 @@ export const fetchGithubAccount = async (link: LinkConfig, code: string): Promis
             "User-Agent": "DevLeaderboard",
         },
     });
-    if (!userResponse.ok) throw failed();
+    if (!userResponse.ok) throw failed(`GitHub answered ${userResponse.status} for the profile`);
 
     const user = (await userResponse.json().catch(() => null)) as { login?: unknown; id?: unknown } | null;
     if (
@@ -80,7 +88,7 @@ export const fetchGithubAccount = async (link: LinkConfig, code: string): Promis
         !Number.isSafeInteger(user.id) ||
         user.id <= 0
     ) {
-        throw failed();
+        throw failed("GitHub sent an unexpected profile");
     }
     return { login: user.login, id: user.id };
 };
