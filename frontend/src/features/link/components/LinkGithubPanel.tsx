@@ -114,11 +114,18 @@ export const LinkGithubPanel = (): ReactNode => {
                             </h2>
                             <p className="mt-1 text-sm text-ink-muted">
                                 Signed in as {member.name}. You appear in the Dev list while you hold
-                                the Dev role. It can take a few minutes to show.
+                                the Dev role. It can take a few minutes to show. Renamed your GitHub
+                                account? Verify again to update it.
                             </p>
                         </div>
                     </div>
-                    {signOutButton}
+                    <div className="flex shrink-0 items-center gap-2">
+                        {signOutButton}
+                        <Button variant="secondary" size="sm" onClick={signInWithGithub}>
+                            <ShieldCheck size={16} aria-hidden />
+                            Verify again
+                        </Button>
+                    </div>
                 </div>
             ) : (
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
