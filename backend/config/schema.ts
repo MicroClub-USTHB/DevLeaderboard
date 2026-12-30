@@ -117,7 +117,7 @@ const logConfigSchema = z.object({
 });
 
 // The Dev department filter. MCID says who that is: members holding one of
-// these Discord roles, with the GitHub account they linked. Optional: without
+// these Discord roles, with the GitHub account they verified. Optional: without
 // it the Global view works and the Dev filter answers 503.
 const mcidConfigSchema = z.object({
     /** MCID API root, including /api (e.g. https://mcid-api.microclub.info/api). */

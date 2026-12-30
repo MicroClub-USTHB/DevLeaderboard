@@ -428,7 +428,7 @@ export const LeaderboardPage = (): ReactNode => {
                                 rawQuery.length > 0
                                     ? "Try another username, or clear the search to see the full board."
                                     : scope === "dev"
-                                      ? "No Dev member contributed during this window, or they have not linked their GitHub account yet. Try a different range."
+                                      ? "No Dev member contributed during this window, or they have not verified their GitHub account yet. Try a different range."
                                       : "Nobody contributed during the selected window. Try a different range."
                             }
                         />

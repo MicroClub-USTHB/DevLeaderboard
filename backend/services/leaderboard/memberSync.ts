@@ -104,7 +104,7 @@ const addToOrg = async (orgLogin: string, login: string): Promise<void> => {
 };
 
 /**
- * A member just linked their GitHub username. If the stored snapshots do not include them
+ * A member just verified their GitHub account. If the stored snapshots do not include them
  * yet, fetch only their own activity and merge it in, marked as approximate until the next
  * full refresh. Never starts a full collection, and never throws (a failure only means they
  * appear after the next scheduled refresh).

@@ -96,7 +96,7 @@ export const LinkGithubPanel = (): ReactNode => {
                     <div>
                         <h2 className="text-sm font-semibold">Don&apos;t see yourself here?</h2>
                         <p className="mt-1 text-sm text-ink-muted">
-                            Sign in with MCID and link your GitHub username to join the Dev list.
+                            Sign in with MCID, then with GitHub, to join the Dev list.
                         </p>
                     </div>
                     <Button onClick={signIn}>

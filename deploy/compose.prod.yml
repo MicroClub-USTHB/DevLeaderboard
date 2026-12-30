@@ -63,7 +63,7 @@ services:
       MCID_API_KEY: ${MCID_API_KEY:-}
       MCID_DEV_ROLE_IDS: ${MCID_DEV_ROLE_IDS:-}
       MCID_ROSTER_TTL_MS: ${MCID_ROSTER_TTL_MS:-600000}
-      # "Link your GitHub" on the Dev tab (sign in with MCID). Off while MCID_PROJECT_ID is empty.
+      # "Link your GitHub" on the Dev tab (sign in with MCID, then GitHub). Off while MCID_PROJECT_ID is empty.
       MCID_PROJECT_ID: ${MCID_PROJECT_ID:-}
       MCID_SERVER_ID: ${MCID_SERVER_ID:-}
       GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
