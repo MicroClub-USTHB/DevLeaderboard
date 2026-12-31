@@ -22,6 +22,7 @@ import {
 } from "../services/leaderboard/periods.js";
 import { requestRefresh } from "../services/leaderboard/backgroundRefresh.js";
 import { buildDevBoard, withDevRankChanges } from "../services/leaderboard/devBoard.js";
+import { getDeveloperOfTheMonth } from "../services/leaderboard/developerOfTheMonth.js";
 import { withMonthFloor } from "../services/leaderboard/monthFloor.js";
 import { getDevRoster } from "../services/roster/devRoster.js";
 import { syncLeaderboard } from "../services/leaderboard/sync.js";
@@ -315,6 +316,15 @@ export const getLeaderboardMeta = async (req: Request, res: Response): Promise<v
         orgCreatedAt,
         scoreWeights: config.Score,
         snapshots,
+    });
+};
+
+/** Last month's best Dev member. Null, not an error, when there is nobody to show. */
+export const getDeveloper = async (req: Request, res: Response): Promise<void> => {
+    const org = parseOrg(req.params);
+    res.status(200).json({
+        org: org.toLowerCase(),
+        developer: await getDeveloperOfTheMonth(org),
     });
 };
 

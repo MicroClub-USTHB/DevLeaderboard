@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { request } from "@/shared/api/client";
 import {
     hasSnapshot,
+    type DeveloperOfTheMonthResult,
     type LeaderboardMeta,
     type LeaderboardResult,
     type LeaderboardSnapshot,
@@ -154,6 +155,19 @@ export const useFullLeaderboard = (params: LeaderboardParams, enabled = true) =>
             const data = query.state.data;
             return data !== undefined && !hasSnapshot(data) ? 4_000 : false;
         },
+    });
+
+/** Last month's best Dev member. The server decides which days it is shown. */
+export const useDeveloperOfTheMonth = (org: string, enabled: boolean) =>
+    useQuery<DeveloperOfTheMonthResult>({
+        queryKey: ["developer-of-the-month", org.toLowerCase()],
+        enabled,
+        queryFn: () =>
+            request<DeveloperOfTheMonthResult>(
+                `/leaderboard/${encodeURIComponent(org)}/developer-of-the-month`,
+            ),
+        staleTime: 5 * 60_000,
+        retry: shouldRetry,
     });
 
 /** Weights and snapshot freshness for the meta panel. */

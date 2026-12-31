@@ -43,6 +43,9 @@
     --color-success-soft: #e1f4eb; /* top-zone rank badge */
     --color-danger-soft: #fbe7ed; /* bottom-zone rank badge */
 
+    /* Gold of the developer of the month, the same as the Discord daily report */
+    --color-award: #f5b700;
+
     /* The navy hero card and its inner panel */
     --color-navy: #191f41;
     --color-hero-panel: #252d54;

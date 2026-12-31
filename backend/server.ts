@@ -3,6 +3,7 @@ import app from "./app.js";
 import { config } from "./config/config.js";
 import { startDiscordCron, stopDiscordCron } from "./jobs/discordCron.js";
 import { connectDB } from "./infra/db/config/connectionDB.js";
+import { collectLastMonthNow, startLastMonthCron, stopLastMonthCron } from "./jobs/lastMonthCron.js";
 import { refreshOrgsNow, startRefreshCron, stopRefreshCron } from "./jobs/refreshCron.js";
 import { logger } from "./lib/logger.js";
 import { migrateLeaderboardSnapshots } from "./models/leaderboardSnapshot.js";
@@ -21,17 +22,21 @@ const server = app.listen(config.Port, () => {
 // Only the long-lived process owns the scheduler: tests import `app` directly.
 startRefreshCron();
 startDiscordCron();
+startLastMonthCron();
 
 // Populate the default org right away so the site has data before the first
 // visitor. Fire-and-forget: a slow GitHub must never delay startup.
 void refreshOrgsNow(config.Leaderboard.Orgs).catch((error: unknown) => {
     logger.error("initial refresh failed", { err: error });
 });
+// Waits for the refresh above, and does nothing once last month is stored.
+void collectLastMonthNow(config.Leaderboard.Orgs);
 
 const shutdown = (signal: NodeJS.Signals): void => {
     logger.info("shutdown requested", { signal });
     stopRefreshCron();
     stopDiscordCron();
+    stopLastMonthCron();
 
     server.close(() => {
         void mongoose

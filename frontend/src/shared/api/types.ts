@@ -92,6 +92,22 @@ export interface LeaderboardMeta {
     snapshots: SnapshotSummary[];
 }
 
+/** The best Dev member of the month before this one. */
+export interface DeveloperOfTheMonth {
+    login: string;
+    avatarUrl: string;
+    score: number;
+    /** First and last day of the month that was won, as `YYYY-MM-DD`. */
+    from: string;
+    to: string;
+}
+
+/** GET /leaderboard/:org/developer-of-the-month: null outside the first days of a month. */
+export interface DeveloperOfTheMonthResult {
+    org: string;
+    developer: DeveloperOfTheMonth | null;
+}
+
 /** Field-level validation issue attached to a 400. */
 export interface ValidationIssue {
     path: string;

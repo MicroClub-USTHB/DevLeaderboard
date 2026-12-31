@@ -16,9 +16,10 @@ import {
     VIEW_MODES,
     type ViewMode,
 } from "../constants";
-import { useFullLeaderboard, useLeaderboard } from "../api";
+import { useDeveloperOfTheMonth, useFullLeaderboard, useLeaderboard } from "../api";
 import { useLinkStatus } from "@/features/link/api";
 import { LinkGithubPanel } from "@/features/link/components/LinkGithubPanel";
+import { DeveloperOfTheMonth } from "../components/DeveloperOfTheMonth";
 import { LeaderboardHero } from "../components/LeaderboardHero";
 import { Pagination } from "../components/Pagination";
 import { ScopeSelector } from "../components/ScopeSelector";
@@ -134,6 +135,8 @@ export const LeaderboardPage = (): ReactNode => {
     const pagedBoard = useLeaderboard(boardParams, !showAll);
     const fullBoard = useFullLeaderboard(boardParams, showAll);
     const leaderboard = showAll ? fullBoard : pagedBoard;
+
+    const developer = useDeveloperOfTheMonth(org, scope === "dev").data?.developer ?? null;
 
     // The linked GitHub login is the only viewer identity the board can match. Only a
     // verified one: a typed username may be someone else's.
@@ -292,6 +295,11 @@ export const LeaderboardPage = (): ReactNode => {
                 offset={offset}
                 podiumEntries={podiumEntries}
             />
+
+            {/* Dev department, first days of the month: who won the last one. */}
+            {scope === "dev" && developer !== null && (
+                <DeveloperOfTheMonth developer={developer} onOpenRanking={scrollToBoard} />
+            )}
 
             {/* Toolbar: who the board counts, and the time window */}
             <div

@@ -2,6 +2,7 @@ import rateLimit from "express-rate-limit";
 import express from "express";
 import { config } from "../config/config.js";
 import {
+    getDeveloper,
     getLeaderboard,
     getLeaderboardMeta,
     refreshLeaderboard,
@@ -20,6 +21,7 @@ const refreshLimiter = rateLimit({
 });
 
 router.get("/:org/meta", getLeaderboardMeta);
+router.get("/:org/developer-of-the-month", getDeveloper);
 router.get("/:org", getLeaderboard);
 router.post("/:org/refresh", refreshLimiter, refreshLeaderboard);
 
