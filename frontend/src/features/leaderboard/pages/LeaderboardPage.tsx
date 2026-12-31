@@ -138,11 +138,12 @@ export const LeaderboardPage = (): ReactNode => {
 
     const developer = useDeveloperOfTheMonth(org, scope === "dev").data?.developer ?? null;
 
-    // The linked GitHub login is the only viewer identity the board can match.
+    // The linked GitHub login is the only viewer identity the board can match. Only a
+    // verified one: a typed username may be someone else's.
     const linkStatus = useLinkStatus();
     const viewerLogin =
-        linkStatus.data?.enabled === true && linkStatus.data.github !== null
-            ? linkStatus.data.github.toLowerCase()
+        linkStatus.data?.enabled === true && linkStatus.data.github?.verified === true
+            ? linkStatus.data.github.login.toLowerCase()
             : null;
 
     // Reuse the `q` filter to look up the viewer's row without downloading every page.
@@ -435,7 +436,7 @@ export const LeaderboardPage = (): ReactNode => {
                                 rawQuery.length > 0
                                     ? "Try another username, or clear the search to see the full board."
                                     : scope === "dev"
-                                      ? "No Dev member contributed during this window, or they have not linked their GitHub account yet. Try a different range."
+                                      ? "No Dev member contributed during this window, or they have not verified their GitHub account yet. Try a different range."
                                       : "Nobody contributed during the selected window. Try a different range."
                             }
                         />

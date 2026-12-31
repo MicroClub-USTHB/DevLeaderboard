@@ -24,7 +24,7 @@ The README's ["How it works"](README.md#how-it-works) explains what counts and h
    cd ../frontend && npm ci && npm run lint && npm run build
    ```
 
-   - **Backend tests:** `npm test` only runs tests in `services/leaderboard/`, `lib/` and `controllers/`. If you add a test file elsewhere, add its folder to the `test` script.
+   - **Backend tests:** `npm test` only runs tests in `services/github/`, `services/leaderboard/`, `services/link/`, `services/roster/`, `lib/` and `controllers/`. If you add a test file elsewhere, add its folder to the `test` script.
    - **Frontend:** it has no tests. Check UI changes in a browser at 390px wide and in dark mode.
 5. **Commit.** Write [Conventional Commits](https://www.conventionalcommits.org/) with a scope, describing the effect, one commit per change. For example: `fix(leaderboard): keep searches in Arabic from failing with a 500`.
 6. **Open the pull request** into `main`. Its description has these sections:
